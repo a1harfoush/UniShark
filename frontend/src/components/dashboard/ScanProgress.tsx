@@ -83,13 +83,29 @@ export default function ScanProgress({ logs }: ScanProgressProps) {
               ELAPSED: {elapsedTime}s
             </span>
           </div>
-          <div className="bg-black/70 border border-accent-primary/30 rounded p-3 md:p-4 h-24 md:h-32 font-mono text-xs text-text-primary overflow-y-auto">
+          <div className="bg-black/70 border border-accent-primary/30 rounded p-3 md:p-4 h-32 md:h-40 font-mono text-xs text-text-primary overflow-y-auto">
             {logs.map((log, i) => (
-              <div key={i} className="mb-1 text-green-400">
+              <div 
+                key={i} 
+                className="mb-1 text-green-400 animate-fade-in"
+                style={{ 
+                  animation: 'fadeIn 0.3s ease-in',
+                  opacity: 1
+                }}
+              >
                 {log}
               </div>
             ))}
-            <div className="animate-pulse text-accent-primary">_</div>
+            {/* Typing indicator - shows activity even between log updates */}
+            <div className="flex items-center gap-1">
+              <span className="text-accent-primary">{'>'}</span>
+              <span className="animate-pulse text-accent-primary">_</span>
+              {logs.length > 0 && (
+                <span className="text-text-secondary text-[10px] ml-2 opacity-60">
+                  [{logs.length} operations logged]
+                </span>
+              )}
+            </div>
             <div ref={logsEndRef} />
           </div>
         </div>

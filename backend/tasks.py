@@ -160,16 +160,19 @@ def execute_scrape_task(self, user_id: str, queue_type: str = 'manual'):
         password = decrypt_password(creds['dulms_password_encrypted'])
 
         update_state('PROGRESS', {'status': 'Launching stealth browser', 'percentage': 20})
-        update_state('PROGRESS', {'status': 'Establishing target connection', 'percentage': 25})
-        update_state('PROGRESS', {'status': 'Bypassing security protocols', 'percentage': 30})
         
-        # Use enhanced scraper with error tracking
+        # Define progress callback for real-time updates during scraping
+        def progress_callback(status: str, percentage: int):
+            update_state('PROGRESS', {'status': status, 'percentage': percentage})
+        
+        # Use enhanced scraper with error tracking and progress callback
         scrape_result = run_enhanced_scrape_for_user(
             user_id=user_id,
             username=creds['dulms_username'],
             password=password,
             fcb_api_key=creds['fcb_api_key'],
-            nopecha_api_key=creds['nopecha_api_key']
+            nopecha_api_key=creds['nopecha_api_key'],
+            progress_callback=progress_callback
         )
 
         if scrape_result['status'] == 'failed':

@@ -258,15 +258,34 @@ export function useDashboardData() {
         refetchInterval: 2000, // Poll every 2 seconds
     });
 
-    // An effect to process the poll results
+    // An effect to process the poll results - show real-time backend status
     useEffect(() => {
         if (taskStatus) {
             const info = taskStatus.info?.status;
+            const backendPercentage = taskStatus.info?.percentage;
             
             // Update scan logs using ref to prevent duplicates (only for actual backend messages)
             if (info && lastLogRef.current !== `> ${info}`) {
                 lastLogRef.current = `> ${info}`;
                 setScanLogs(prev => [...prev, `> ${info}`]);
+                
+                // When we get a real backend status, update the progress display immediately
+                // Use backend percentage if available, otherwise use simulated progress
+                if (backendPercentage !== undefined && backendPercentage !== null) {
+                    setSimulatedProgress(backendPercentage);
+                    setCurrentMessage(info);
+                    updateScanProgress({
+                        message: info,
+                        percentage: backendPercentage
+                    });
+                } else {
+                    // Just update the message, keep simulated percentage
+                    setCurrentMessage(info);
+                    updateScanProgress({
+                        message: info,
+                        percentage: simulatedProgress
+                    });
+                }
             }
 
             // Check for terminal states - complete the simulated progress
@@ -291,7 +310,7 @@ export function useDashboardData() {
                 }, 3000); // Wait 3 seconds before hiding the card
             }
         }
-    }, [taskStatus, queryClient, updateScanProgress, completeProgressSimulation]);
+    }, [taskStatus, queryClient, updateScanProgress, completeProgressSimulation, simulatedProgress]);
 
 
     return {
