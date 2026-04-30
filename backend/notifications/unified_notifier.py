@@ -6,6 +6,7 @@ from notifications.providers.email_sender import send_email
 from notifications.providers.telegram_sender import send_telegram_sync
 from db.supabase_client import get_supabase_client
 from utils.notification_deduplicator import NotificationDeduplicator
+from utils.gradebook import extract_additional_gradebook_grades
 import requests
 import re
 
@@ -104,11 +105,15 @@ class UnifiedNotifier:
         
         # Count all items
         assignments = scraped_data.get('assignments', {}).get('assignments', [])
-        quizzes = scraped_data.get('quizzes', {}).get('quizzes_without_results', [])
+        quizzes = (
+            scraped_data.get('quizzes', {}).get('quizzes_without_results', []) +
+            scraped_data.get('quizzes', {}).get('quizzes_with_results', [])
+        )
         absences = scraped_data.get('absences', {}).get('absences', [])
         courses = scraped_data.get('course_registration', {}).get('available_courses', [])
+        grades = extract_additional_gradebook_grades(scraped_data)
         
-        total_items = len(assignments) + len(quizzes) + len(absences) + len(courses)
+        total_items = len(assignments) + len(quizzes) + len(absences) + len(courses) + len(grades)
         
         # Discord notification
         discord_embeds = []
@@ -119,6 +124,7 @@ class UnifiedNotifier:
             "fields": [
                 {"name": "📝 Assignments", "value": str(len(assignments)), "inline": True},
                 {"name": "📊 Quizzes", "value": str(len(quizzes)), "inline": True},
+                {"name": "📘 Gradebook", "value": str(len(grades)), "inline": True},
                 {"name": "📅 Absences", "value": str(len(absences)), "inline": True},
                 {"name": "📚 Available Courses", "value": str(len(courses)), "inline": True},
             ]
@@ -136,6 +142,7 @@ class UnifiedNotifier:
         <ul>
             <li><strong>📝 Assignments:</strong> {len(assignments)} found</li>
             <li><strong>📊 Quizzes:</strong> {len(quizzes)} found</li>
+            <li><strong>📘 Gradebook:</strong> {len(grades)} graded activities found</li>
             <li><strong>📅 Absences:</strong> {len(absences)} recorded</li>
             <li><strong>📚 Available Courses:</strong> {len(courses)} available</li>
         </ul>
@@ -154,6 +161,7 @@ class UnifiedNotifier:
         escaped_total = self._escape_markdown_v2(str(total_items))
         escaped_assignments = self._escape_markdown_v2(str(len(assignments)))
         escaped_quizzes = self._escape_markdown_v2(str(len(quizzes)))
+        escaped_grades = self._escape_markdown_v2(str(len(grades)))
         escaped_absences = self._escape_markdown_v2(str(len(absences)))
         escaped_courses = self._escape_markdown_v2(str(len(courses)))
         
@@ -163,6 +171,7 @@ Your DULMS monitoring is now active\\. Here's what we found:
 
 📝 *Assignments:* {escaped_assignments}
 📊 *Quizzes:* {escaped_quizzes}  
+📘 *Gradebook:* {escaped_grades}
 📅 *Absences:* {escaped_absences}
 📚 *Available Courses:* {escaped_courses}
 
@@ -178,7 +187,8 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         total_new = (len(new_items_dict.get('quizzes_with_results', [])) + 
                     len(new_items_dict.get('quizzes_without_results', [])) + 
                     len(new_items_dict.get('assignments', [])) + 
-                    len(new_items_dict.get('absences', [])))
+                    len(new_items_dict.get('absences', [])) +
+                    len(new_items_dict.get('grades', [])))
         
         if total_new == 0:
             logger.info(f"No new items found for user {self.user_id}")
@@ -200,6 +210,7 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         formatted_new_items = {
             'assignments': new_items_dict.get('assignments', []),
             'quizzes': new_items_dict.get('quizzes_without_results', []) + new_items_dict.get('quizzes_with_results', []),
+            'grades': new_items_dict.get('grades', []),
             'absences': new_items_dict.get('absences', []),
             'courses': [],  # Not included in the new format
             'total': total_new
@@ -214,7 +225,7 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         
         if is_first:
             self.send_first_scrape_confirmation(new_data)
-            return len(self._count_all_items(new_data))
+            return self._count_all_items(new_data)
         
         # Find new items by comparing old and new data
         new_items = self._find_new_items(old_data, new_data)
@@ -230,9 +241,11 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         """Count all items in scraped data"""
         assignments = len(data.get('assignments', {}).get('assignments', []))
         quizzes = len(data.get('quizzes', {}).get('quizzes_without_results', []))
+        quizzes += len(data.get('quizzes', {}).get('quizzes_with_results', []))
         absences = len(data.get('absences', {}).get('absences', []))
         courses = len(data.get('course_registration', {}).get('available_courses', []))
-        return assignments + quizzes + absences + courses
+        grades = len(extract_additional_gradebook_grades(data))
+        return assignments + quizzes + absences + courses + grades
     
     def _find_new_items(self, old_data: Dict, new_data: Dict) -> Dict:
         """Compare old and new data to find new items"""
@@ -241,6 +254,7 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
             'quizzes': [],
             'absences': [],
             'courses': [],
+            'grades': [],
             'total': 0
         }
         
@@ -261,6 +275,28 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         for absence in new_data.get('absences', {}).get('absences', []):
             if (absence.get('course'), absence.get('date'), absence.get('type')) not in old_absences:
                 new_items['absences'].append(absence)
+
+        # New additional gradebook grades
+        old_grades = {
+            (
+                grade.get('course'),
+                grade.get('type'),
+                grade.get('name'),
+                grade.get('student_grade'),
+                grade.get('max_grade'),
+            )
+            for grade in extract_additional_gradebook_grades(old_data)
+        }
+        for grade in extract_additional_gradebook_grades(new_data):
+            grade_key = (
+                grade.get('course'),
+                grade.get('type'),
+                grade.get('name'),
+                grade.get('student_grade'),
+                grade.get('max_grade'),
+            )
+            if grade_key not in old_grades:
+                new_items['grades'].append(grade)
         
         # New courses
         old_courses = {c.get('name') for c in old_data.get('course_registration', {}).get('available_courses', [])}
@@ -268,7 +304,13 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
             if course.get('name') not in old_courses:
                 new_items['courses'].append(course)
         
-        new_items['total'] = len(new_items['assignments']) + len(new_items['quizzes']) + len(new_items['absences']) + len(new_items['courses'])
+        new_items['total'] = (
+            len(new_items['assignments']) +
+            len(new_items['quizzes']) +
+            len(new_items['absences']) +
+            len(new_items['courses']) +
+            len(new_items['grades'])
+        )
         
         return new_items
     
@@ -313,7 +355,19 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
                     {"name": "Status", "value": absence.get('status', 'N/A'), "inline": True},
                 ]
             })
-        
+
+        # New grades
+        for grade in new_items.get('grades', [])[:5]:
+            discord_embeds.append({
+                "title": f"📘 New Grade: {grade.get('name', 'Unnamed')}",
+                "color": 5763719,
+                "fields": [
+                    {"name": "Course", "value": grade.get('course', 'N/A'), "inline": True},
+                    {"name": "Type", "value": grade.get('type', 'N/A'), "inline": True},
+                    {"name": "Score", "value": grade.get('grade', 'N/A'), "inline": True},
+                ]
+            })
+
         # New courses
         for course in new_items['courses'][:5]:
             discord_embeds.append({
@@ -354,6 +408,12 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
             for quiz in new_items['quizzes']:
                 html += f"<li><strong>{quiz.get('name', 'Unnamed')}</strong> - {quiz.get('course', 'N/A')} (Due: {quiz.get('closed_at', 'N/A')})</li>"
             html += "</ul>"
+
+        if new_items.get('grades'):
+            html += "<h3>📘 New Grades:</h3><ul>"
+            for grade in new_items['grades']:
+                html += f"<li><strong>{grade.get('name', 'Unnamed')}</strong> - {grade.get('course', 'N/A')} ({grade.get('grade', 'N/A')})</li>"
+            html += "</ul>"
         
         if new_items['absences']:
             html += "<h3>📅 New Absences:</h3><ul>"
@@ -391,6 +451,15 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
                 course = self._escape_markdown_v2(quiz.get('course', 'N/A'))
                 due = self._escape_markdown_v2(quiz.get('closed_at', 'N/A'))
                 message += f"• {name} \\- {course} \\(Due: {due}\\)\n"
+            message += "\n"
+
+        if new_items.get('grades'):
+            message += "📘 *New Grades:*\n"
+            for grade in new_items['grades'][:3]:
+                name = self._escape_markdown_v2(grade.get('name', 'Unnamed'))
+                course = self._escape_markdown_v2(grade.get('course', 'N/A'))
+                score = self._escape_markdown_v2(grade.get('grade', 'N/A'))
+                message += f"• {name} \\- {course} \\({score}\\)\n"
             message += "\n"
         
         if new_items['absences']:

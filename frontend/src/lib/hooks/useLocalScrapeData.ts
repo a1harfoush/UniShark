@@ -3,7 +3,7 @@ import { useAuth } from "@clerk/nextjs";
 
 const getLocalKey = (userId: string) => `userScrapeData_${userId}`;
 
-import { extractAllCourses } from "@/lib/data-processing";
+import { extractAllCourses, extractAllGrades } from "@/lib/data-processing";
 
 export function mergeScrapeData(oldData: any, newData: any) {
   // Enhanced merge logic for comprehensive data tracking
@@ -63,6 +63,7 @@ export function mergeScrapeData(oldData: any, newData: any) {
     ...(oldData.quizzes || [])
   ];
   const allNewQuizzes = [
+    ...(Array.isArray(newData.quizzes) ? newData.quizzes : []),
     ...(newData.quizzes?.quizzes_with_results || []),
     ...(newData.quizzes?.quizzes_without_results || [])
   ];
@@ -71,25 +72,25 @@ export function mergeScrapeData(oldData: any, newData: any) {
   // Merge assignments
   merged.assignments = mergeByKey(
     oldData.assignments || [], 
-    newData.assignments?.assignments || [], 
+    Array.isArray(newData.assignments) ? newData.assignments : (newData.assignments?.assignments || []), 
     (a) => `${a.name || 'unknown'}_${a.course || 'unknown'}`, 
     'Assignments'
   );
 
-  // Merge grades (from quizzes with results)
+  // Merge grades (from quiz results plus additional gradebook activities)
   const oldGrades = oldData.grades || [];
-  const newGrades = newData.quizzes?.quizzes_with_results || [];
+  const newGrades = extractAllGrades(newData);
   merged.grades = mergeByKey(
     oldGrades, 
     newGrades, 
-    (g) => `${g.name || 'unknown'}_${g.course || 'unknown'}`, 
+    (g) => `${g.name || 'unknown'}_${g.course || 'unknown'}_${g.type || 'grade'}`, 
     'Grades'
   );
 
   // Merge absences
   merged.absences = mergeByKey(
     oldData.absences || [], 
-    newData.absences?.absences || [], 
+    Array.isArray(newData.absences) ? newData.absences : (newData.absences?.absences || []), 
     (a) => `${a.course || 'unknown'}_${a.date || 'unknown'}_${a.type || 'unknown'}`, 
     'Absences'
   );
@@ -107,10 +108,12 @@ export function mergeScrapeData(oldData: any, newData: any) {
     summary: {
       quizzes_with_results: newData.quizzes?.quizzes_with_results?.length || 0,
       quizzes_without_results: newData.quizzes?.quizzes_without_results?.length || 0,
-      assignments: newData.assignments?.assignments?.length || 0,
-      absences: newData.absences?.absences?.length || 0,
+      assignments: Array.isArray(newData.assignments) ? newData.assignments.length : (newData.assignments?.assignments?.length || 0),
+      absences: Array.isArray(newData.absences) ? newData.absences.length : (newData.absences?.absences?.length || 0),
+      grades: newGrades.length,
       courses_from_quizzes: newData.quizzes?.courses_found_on_page?.length || 0,
-      courses_from_assignments: newData.assignments?.courses_found_on_page?.length || 0
+      courses_from_assignments: newData.assignments?.courses_found_on_page?.length || 0,
+      courses_from_gradebook: newData.gradebook?.courses?.length || 0
     }
   });
 
@@ -176,10 +179,12 @@ export function useLocalScrapeData(remoteData: any) {
       hasQuizzes: !!scrapedData.quizzes,
       hasAssignments: !!scrapedData.assignments,
       hasAbsences: !!scrapedData.absences,
+      hasGradebook: !!scrapedData.gradebook,
       quizzesWithResults: scrapedData.quizzes?.quizzes_with_results?.length || 0,
       quizzesWithoutResults: scrapedData.quizzes?.quizzes_without_results?.length || 0,
-      assignments: scrapedData.assignments?.assignments?.length || 0,
-      absences: scrapedData.absences?.absences?.length || 0
+      assignments: Array.isArray(scrapedData.assignments) ? scrapedData.assignments.length : (scrapedData.assignments?.assignments?.length || 0),
+      absences: Array.isArray(scrapedData.absences) ? scrapedData.absences.length : (scrapedData.absences?.absences?.length || 0),
+      grades: extractAllGrades(scrapedData).length
     });
     
     const merged = mergeScrapeData(oldData, scrapedData);

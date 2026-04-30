@@ -23,7 +23,8 @@ const NotificationFeed = React.memo<NotificationFeedProps>(({ localData, dashboa
         quizzes: allHistoryData.quizzes || [],
         assignments: allHistoryData.assignments || [],
         courses: allHistoryData.courses || [],
-        absences: allHistoryData.absences || []
+        absences: allHistoryData.absences || [],
+        grades: allHistoryData.grades || []
       };
     }
     // Fallback to local data if history data isn't available yet

@@ -20,6 +20,7 @@ export interface AllData {
     quizzes: any[];
     assignments: any[];
     absences: any[];
+    grades: any[];
 }
 
 export interface OverallStats {

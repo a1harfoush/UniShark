@@ -4,6 +4,7 @@ from supabase import Client
 from db.supabase_client import get_supabase_client
 from .settings import get_current_clerk_id # Reuse the dependency
 from utils.date_processor import parse_deadline_date, calculate_dashboard_stats
+from utils.gradebook import extract_additional_gradebook_grades
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timedelta
@@ -96,6 +97,7 @@ def get_dashboard_data(
     # Safely extract recent grades count
     quizzes_data = scraped_data.get('quizzes', {})
     quizzes_with_results = quizzes_data.get('quizzes_with_results', []) if isinstance(quizzes_data.get('quizzes_with_results'), list) else []
+    gradebook_grades = extract_additional_gradebook_grades(scraped_data)
     
     # Get scrape history stats
     all_scrapes_response = db.table('scrape_history').select('status').eq('user_id', user_id).execute()
@@ -112,7 +114,7 @@ def get_dashboard_data(
         tasks_this_week=stats_dict.get('tasks_this_week', 0),
         tasks_later=stats_dict.get('tasks_later', 0),
         new_absences=new_absences,
-        recent_grades=len(quizzes_with_results),
+        recent_grades=len(quizzes_with_results) + len(gradebook_grades),
         total_scrapes=total_scrapes,
         successful_scrapes=successful_scrapes
     )
@@ -122,6 +124,13 @@ def get_dashboard_data(
     # 5. Extract recent grades list using validated data
     recent_grades_list = []
     for grade in quizzes_with_results:
+        if isinstance(grade, dict):
+            recent_grades_list.append(Grade(
+                name=grade.get('name', ''),
+                course=grade.get('course', ''),
+                grade=grade.get('grade', '')
+            ))
+    for grade in gradebook_grades:
         if isinstance(grade, dict):
             recent_grades_list.append(Grade(
                 name=grade.get('name', ''),

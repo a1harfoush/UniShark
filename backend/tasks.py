@@ -7,6 +7,7 @@ from db.supabase_client import get_supabase_client
 from core.security import decrypt_password
 from utils.date_processor import process_scraped_data_dates, parse_deadline_date
 from utils.error_tracker import ErrorTracker
+from utils.gradebook import build_grade_item_key, extract_additional_gradebook_grades
 from datetime import datetime, timedelta
 from supabase import Client
 
@@ -36,6 +37,7 @@ def send_first_scan_notification(scraped_data: dict, user_prefs: dict, user_id: 
             total_items += len(scraped_data['assignments'].get('assignments', []))
         if 'absences' in scraped_data:
             total_items += len(scraped_data['absences'].get('absences', []))
+        total_items += len(extract_additional_gradebook_grades(scraped_data))
         
         logging.info(f"First scan notification sent for user {user_id}. Total items: {total_items}")
         return total_items
@@ -55,7 +57,8 @@ def compare_and_notify(last_data: dict, new_data: dict, user_prefs: dict, user_i
             'quizzes_with_results': [],
             'quizzes_without_results': [],
             'assignments': [],
-            'absences': []
+            'absences': [],
+            'grades': []
         }
         
         # Compare quizzes with results
@@ -110,6 +113,19 @@ def compare_and_notify(last_data: dict, new_data: dict, user_prefs: dict, user_i
                 if absence_id not in old_absence_ids:
                     new_items['absences'].append(absence)
                     new_items_count += 1
+
+        # Compare additional gradebook grades without duplicating quiz grade alerts
+        old_grade_items = extract_additional_gradebook_grades(last_data)
+        new_grade_items = extract_additional_gradebook_grades(new_data)
+        old_grade_ids = {
+            build_grade_item_key(item, include_value=True) for item in old_grade_items
+        }
+
+        for grade_item in new_grade_items:
+            grade_id = build_grade_item_key(grade_item, include_value=True)
+            if grade_id not in old_grade_ids:
+                new_items['grades'].append(grade_item)
+                new_items_count += 1
         
         # Send notifications only if there are new items
         if new_items_count > 0:
@@ -160,16 +176,19 @@ def execute_scrape_task(self, user_id: str, queue_type: str = 'manual'):
         password = decrypt_password(creds['dulms_password_encrypted'])
 
         update_state('PROGRESS', {'status': 'Launching stealth browser', 'percentage': 20})
-        update_state('PROGRESS', {'status': 'Establishing target connection', 'percentage': 25})
-        update_state('PROGRESS', {'status': 'Bypassing security protocols', 'percentage': 30})
         
-        # Use enhanced scraper with error tracking
+        # Define progress callback for real-time updates during scraping
+        def progress_callback(status: str, percentage: int):
+            update_state('PROGRESS', {'status': status, 'percentage': percentage})
+        
+        # Use enhanced scraper with error tracking and progress callback
         scrape_result = run_enhanced_scrape_for_user(
             user_id=user_id,
             username=creds['dulms_username'],
             password=password,
             fcb_api_key=creds['fcb_api_key'],
-            nopecha_api_key=creds['nopecha_api_key']
+            nopecha_api_key=creds['nopecha_api_key'],
+            progress_callback=progress_callback
         )
 
         if scrape_result['status'] == 'failed':
@@ -179,17 +198,17 @@ def execute_scrape_task(self, user_id: str, queue_type: str = 'manual'):
             logging.warning(f"Scraping suspended for user {user_id}")
             return {'status': 'SUSPENDED', 'message': 'Scraping suspended due to consecutive failures', 'user_id': user_id}
 
-        update_state('PROGRESS', {'status': 'Data extraction complete', 'percentage': 70})
-        update_state('PROGRESS', {'status': 'Analyzing collected intelligence', 'percentage': 75})
+        update_state('PROGRESS', {'status': 'Data extraction complete', 'percentage': 90})
+        update_state('PROGRESS', {'status': 'Analyzing collected intelligence', 'percentage': 92})
         
         last_scrape_response = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
         last_data = last_scrape_response.data[0]['scraped_data'] if last_scrape_response.data else {}
 
-        update_state('PROGRESS', {'status': 'Processing date formats', 'percentage': 80})
+        update_state('PROGRESS', {'status': 'Processing date formats', 'percentage': 94})
         # Process all dates in the scraped data for unified formatting
         processed_data = process_scraped_data_dates(scrape_result['data'])
         
-        update_state('PROGRESS', {'status': 'Processing notifications', 'percentage': 85})
+        update_state('PROGRESS', {'status': 'Processing notifications', 'percentage': 96})
         
         # 1. Fetch the user's notification preferences
         prefs_resp = db.table('user_credentials').select('*').eq('user_id', user_id).single().execute()
@@ -210,8 +229,8 @@ def execute_scrape_task(self, user_id: str, queue_type: str = 'manual'):
             # Call the comparison function that finds only the differences
             new_items_count = compare_and_notify(last_data, processed_data, user_prefs, user_id)
 
-        update_state('PROGRESS', {'status': 'Securing data transmission', 'percentage': 90})
-        update_state('PROGRESS', {'status': 'Finalizing mission report', 'percentage': 95})
+        update_state('PROGRESS', {'status': 'Securing data transmission', 'percentage': 98})
+        update_state('PROGRESS', {'status': 'Finalizing mission report', 'percentage': 99})
         
         db.table('scrape_history').insert({
             "user_id": user_id,

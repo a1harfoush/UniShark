@@ -23,6 +23,7 @@ import json
 from datetime import datetime, timedelta
 import traceback
 import nopecha
+from scraper.gradebook_scraper import GRADEBOOK_URL, scrape_gradebook
 
 class CaptchaApiKeysRequiredError(Exception):
     """Custom exception for when CAPTCHA is present but no valid API keys are provided"""
@@ -1117,23 +1118,53 @@ def scrape_absence_data(driver):
     
     try:
         # First, try to click the "Expand All" button for efficiency
-        try:
-            expand_all_btn = wait_for_element(driver, By.CSS_SELECTOR, "span.c-p.more.exp-coll.pull-right.m-b-sm.m-r-lg", timeout=10)
-            if expand_all_btn and expand_all_btn.is_displayed():
-                logger.info("Clicking 'Expand All' button...")
-                if click_element_robustly(driver, expand_all_btn):
-                    # Wait for all courses to expand - wait for collapse elements to be visible
-                    WebDriverWait(driver, 10).until(
-                        lambda d: len(d.find_elements(By.CSS_SELECTOR, "div.panel-collapse.in")) > 0
-                    )
-                    time.sleep(2)  # Additional wait for full page load
-                    logger.info("All courses expanded successfully.")
-                else:
-                    logger.warning("Failed to click 'Expand All' button, falling back to individual expansion.")
-            else:
-                logger.info("Expand All button not found or not visible.")
-        except (TimeoutException, NoSuchElementException) as e:
-            logger.info(f"Expand All button not found: {e}. Proceeding with individual course expansion.")
+        # Try multiple selectors for the expand button
+        expand_selectors = [
+            "span.c-p.more.exp-coll.pull-right.m-b-sm.m-r-lg",  # Original selector
+            "span.exp-coll",  # Simplified class selector
+            "span.more.exp-coll",  # Alternative combination
+            ".exp-coll.pull-right",  # Class-based selector
+            "span[class*='exp-coll']",  # Partial class match
+            "i.fa.fa-arrow-down",  # Icon inside the expand button
+        ]
+        
+        expand_clicked = False
+        for selector in expand_selectors:
+            try:
+                expand_all_btn = wait_for_element(driver, By.CSS_SELECTOR, selector, timeout=5)
+                if expand_all_btn and expand_all_btn.is_displayed():
+                    logger.info(f"Found 'Expand All' button with selector: {selector}")
+                    
+                    # If we found the icon, try to click its parent
+                    if 'fa-arrow-down' in selector:
+                        try:
+                            parent_span = expand_all_btn.find_element(By.XPATH, "./..")
+                            if parent_span:
+                                expand_all_btn = parent_span
+                        except:
+                            pass
+                    
+                    if click_element_robustly(driver, expand_all_btn):
+                        # Wait for all courses to expand - wait for collapse elements to be visible
+                        try:
+                            WebDriverWait(driver, 10).until(
+                                lambda d: len(d.find_elements(By.CSS_SELECTOR, "div.panel-collapse.in, div.panel-collapse.show")) > 0
+                            )
+                        except TimeoutException:
+                            # Try alternative: check if any panels are now expanded
+                            expanded_panels = driver.find_elements(By.CSS_SELECTOR, "div.panel-collapse.in, div.panel-collapse.show, div.collapse.in, div.collapse.show")
+                            if expanded_panels:
+                                logger.info(f"Found {len(expanded_panels)} expanded panels after click.")
+                        
+                        time.sleep(1)  # Brief wait for animations
+                        logger.info("All courses expanded successfully.")
+                        expand_clicked = True
+                        break
+            except (TimeoutException, NoSuchElementException):
+                continue
+        
+        if not expand_clicked:
+            logger.info("Expand All button not found with any selector. Proceeding with individual course expansion.")
         
         # Now scrape data from all course containers
         course_containers = driver.find_elements(By.CSS_SELECTOR, "div.panel-group.course-grp")
@@ -1200,7 +1231,13 @@ def scrape_course_registration_data(driver):
 def run_scrape_for_user(username: str, password: str, fcb_api_key: str, nopecha_api_key: str):
     logger.info(f"--- Starting scrape for user {username} ---")
     driver = None
-    scraped_data = {"quizzes": {}, "assignments": {}, "absences": {}, "course_registration": {}}
+    scraped_data = {
+        "quizzes": {},
+        "assignments": {},
+        "absences": {},
+        "course_registration": {},
+        "gradebook": {},
+    }
     
     try:
         # Initialize driver with retry logic
@@ -1230,7 +1267,8 @@ def run_scrape_for_user(username: str, password: str, fcb_api_key: str, nopecha_
             "quizzes": (QUIZZES_URL, (By.CSS_SELECTOR, "section.course-item"), scrape_quizzes),
             "assignments": (ASSIGNMENTS_URL, (By.CSS_SELECTOR, "section.course-item"), scrape_assignments),
             "absences": (ABSENCE_URL, (By.CSS_SELECTOR, "div.panel-group.course-grp"), scrape_absence_data),
-            "course_registration": (COURSE_REG_URL, (By.ID, "courses-items"), scrape_course_registration_data)
+            "course_registration": (COURSE_REG_URL, (By.ID, "courses-items"), scrape_course_registration_data),
+            "gradebook": (GRADEBOOK_URL, (By.CSS_SELECTOR, "section.panel-default.grp-item"), scrape_gradebook),
         }
         
         for key, (url, wait_selector, scrape_func) in page_map.items():

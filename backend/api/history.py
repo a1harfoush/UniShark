@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 from db.supabase_client import get_supabase_client
 from .settings import get_current_clerk_id # Reuse the dependency
+from utils.gradebook import extract_additional_gradebook_grades
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 from datetime import datetime
@@ -66,6 +67,12 @@ def get_overall_stats(
             # Add courses from assignments
             if 'assignments' in data and 'courses_found_on_page' in data['assignments']:
                 total_courses.update(data['assignments']['courses_found_on_page'])
+            if 'gradebook' in data and 'courses' in data['gradebook']:
+                total_courses.update(
+                    course.get('course_name')
+                    for course in data['gradebook']['courses']
+                    if isinstance(course, dict) and course.get('course_name')
+                )
 
             # Count quizzes
             if 'quizzes' in data and 'total_quizzes_found' in data['quizzes']:
@@ -86,6 +93,7 @@ class AllData(BaseModel):
     quizzes: List[Dict[str, Any]]
     assignments: List[Dict[str, Any]]
     absences: List[Dict[str, Any]]
+    grades: List[Dict[str, Any]]
 
 @router.get("/history/get-all-data-archive", response_model=AllData)
 def get_all_data(
@@ -103,6 +111,7 @@ def get_all_data(
     all_quizzes = {}
     all_assignments = {}
     all_absences = {}
+    all_grades = {}
 
     for item in all_history_response.data:
         data = item.get('scraped_data', {})
@@ -118,6 +127,17 @@ def get_all_data(
                     all_courses.update(data['assignments']['courses_found_on_page'])
                 for assignment in data['assignments'].get('assignments', []):
                     all_assignments[assignment['name'] + assignment['course']] = assignment
+
+            if 'gradebook' in data and 'courses' in data['gradebook']:
+                all_courses.update(
+                    course.get('course_name')
+                    for course in data['gradebook']['courses']
+                    if isinstance(course, dict) and course.get('course_name')
+                )
+
+            for grade in extract_additional_gradebook_grades(data):
+                grade_key = f"{grade.get('course', '')}|{grade.get('type', '')}|{grade.get('name', '')}"
+                all_grades[grade_key] = grade
             
             # Add absences aggregation
             if 'absences' in data and 'absences' in data['absences']:
@@ -130,7 +150,8 @@ def get_all_data(
         courses=sorted(list(all_courses)),
         quizzes=list(all_quizzes.values()),
         assignments=list(all_assignments.values()),
-        absences=list(all_absences.values())
+        absences=list(all_absences.values()),
+        grades=list(all_grades.values())
     )
 
 @router.get("/history/{scrape_id}", response_model=HistoryDetail)

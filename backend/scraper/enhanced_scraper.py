@@ -13,6 +13,7 @@ from scraper.scraper_logic import (
     QUIZZES_URL, ASSIGNMENTS_URL, ABSENCE_URL, COURSE_REG_URL,
     CaptchaApiKeysRequiredError
 )
+from scraper.gradebook_scraper import GRADEBOOK_URL, scrape_gradebook
 from selenium.webdriver.common.by import By
 from utils.error_tracker import ErrorTracker, ErrorType, detect_error_type
 from notifications.unified_notifier import UnifiedNotifier
@@ -28,11 +29,23 @@ class EnhancedScraper:
         self.notifier = UnifiedNotifier(user_id)
     
     def run_scrape_with_error_tracking(self, username: str, password: str, 
-                                     fcb_api_key: str, nopecha_api_key: str) -> Dict:
+                                     fcb_api_key: str, nopecha_api_key: str,
+                                     progress_callback=None) -> Dict:
         """
         Enhanced scraper with comprehensive error tracking and notifications
         """
         logger.info(f"--- Starting enhanced scrape for user {username} (ID: {self.user_id}) ---")
+        
+        # Store progress callback for use in methods
+        self.progress_callback = progress_callback
+        
+        def update_progress(status: str, percentage: int):
+            """Helper to safely call progress callback"""
+            if self.progress_callback:
+                try:
+                    self.progress_callback(status, percentage)
+                except Exception as e:
+                    logger.warning(f"Progress callback failed: {e}")
         
         # Check if scraping is suspended
         if self.error_tracker.is_scraping_suspended():
@@ -44,17 +57,27 @@ class EnhancedScraper:
             }
         
         driver = None
-        scraped_data = {"quizzes": {}, "assignments": {}, "absences": {}, "course_registration": {}}
+        scraped_data = {
+            "quizzes": {},
+            "assignments": {},
+            "absences": {},
+            "course_registration": {},
+            "gradebook": {},
+        }
         
         try:
             # Initialize driver with enhanced error detection
+            update_progress("Initializing stealth browser", 22)
             driver = self._initialize_driver_with_tracking()
+            update_progress("Browser ready, connecting to target", 25)
             
             # Perform login with enhanced error detection
-            self._login_with_tracking(driver, username, password, fcb_api_key, nopecha_api_key)
+            update_progress("Navigating to login portal", 28)
+            self._login_with_tracking(driver, username, password, fcb_api_key, nopecha_api_key, update_progress)
+            update_progress("Login successful, session established", 40)
             
-            # Scrape all pages
-            self._scrape_all_pages_with_tracking(driver, scraped_data)
+            # Scrape all pages with progress updates
+            self._scrape_all_pages_with_tracking(driver, scraped_data, update_progress)
             
             # Log success and reset failure count
             self.error_tracker.log_success()
@@ -109,15 +132,23 @@ class EnhancedScraper:
                 time.sleep(10)
     
     def _login_with_tracking(self, driver, username: str, password: str, 
-                           fcb_api_key: str, nopecha_api_key: str):
+                           fcb_api_key: str, nopecha_api_key: str, update_progress=None):
         """Login with enhanced error detection and tracking"""
         try:
+            if update_progress:
+                update_progress("Entering credentials", 30)
+            
             login(driver, username, password, fcb_api_key, nopecha_api_key)
+            
+            if update_progress:
+                update_progress("Verifying authentication", 35)
             
             # Validate session after login
             try:
                 current_url = driver.current_url
                 logger.info(f"Login successful, current URL: {current_url}")
+                if update_progress:
+                    update_progress("Authentication verified", 38)
             except Exception as e:
                 raise Exception(f"Session validation failed after login: {e}")
                 
@@ -180,16 +211,63 @@ class EnhancedScraper:
             
             raise  # Re-raise the original exception
     
-    def _scrape_all_pages_with_tracking(self, driver, scraped_data: Dict):
-        """Scrape all pages with individual error tracking"""
+    def _scrape_all_pages_with_tracking(self, driver, scraped_data: Dict, update_progress=None):
+        """Scrape all pages with individual error tracking and progress updates"""
+        # Define pages with progress percentages for real-time updates
         page_map = {
-            "quizzes": (QUIZZES_URL, (By.CSS_SELECTOR, "section.course-item"), scrape_quizzes),
-            "assignments": (ASSIGNMENTS_URL, (By.CSS_SELECTOR, "section.course-item"), scrape_assignments),
-            "absences": (ABSENCE_URL, (By.CSS_SELECTOR, "div.panel-group.course-grp"), scrape_absence_data),
-            "course_registration": (COURSE_REG_URL, (By.ID, "courses-items"), scrape_course_registration_data)
+            "quizzes": {
+                "url": QUIZZES_URL,
+                "wait_selector": (By.CSS_SELECTOR, "section.course-item"),
+                "scrape_func": scrape_quizzes,
+                "start_progress": 42,
+                "end_progress": 52,
+                "status_navigating": "Navigating to quizzes page",
+                "status_scraping": "Extracting quiz data",
+                "status_complete": "Quiz data captured"
+            },
+            "assignments": {
+                "url": ASSIGNMENTS_URL,
+                "wait_selector": (By.CSS_SELECTOR, "section.course-item"),
+                "scrape_func": scrape_assignments,
+                "start_progress": 53,
+                "end_progress": 62,
+                "status_navigating": "Navigating to assignments page",
+                "status_scraping": "Extracting assignment data",
+                "status_complete": "Assignment data captured"
+            },
+            "absences": {
+                "url": ABSENCE_URL,
+                "wait_selector": (By.CSS_SELECTOR, "div.panel-group.course-grp"),
+                "scrape_func": scrape_absence_data,
+                "start_progress": 63,
+                "end_progress": 72,
+                "status_navigating": "Navigating to absence records",
+                "status_scraping": "Extracting absence data",
+                "status_complete": "Absence data captured"
+            },
+            "course_registration": {
+                "url": COURSE_REG_URL,
+                "wait_selector": (By.ID, "courses-items"),
+                "scrape_func": scrape_course_registration_data,
+                "start_progress": 73,
+                "end_progress": 80,
+                "status_navigating": "Navigating to course registration",
+                "status_scraping": "Extracting registration data",
+                "status_complete": "Registration data captured"
+            },
+            "gradebook": {
+                "url": GRADEBOOK_URL,
+                "wait_selector": (By.CSS_SELECTOR, "section.panel-default.grp-item"),
+                "scrape_func": scrape_gradebook,
+                "start_progress": 81,
+                "end_progress": 88,
+                "status_navigating": "Navigating to gradebook",
+                "status_scraping": "Extracting gradebook data",
+                "status_complete": "Gradebook data captured"
+            }
         }
         
-        for key, (url, wait_selector, scrape_func) in page_map.items():
+        for key, config in page_map.items():
             try:
                 # Validate session before each page
                 try:
@@ -205,10 +283,24 @@ class EnhancedScraper:
                     
                     raise Exception(error_msg)
                 
+                # Update progress: navigating
+                if update_progress:
+                    update_progress(config["status_navigating"], config["start_progress"])
+                
                 logger.info(f"Starting {key} scraping...")
                 
-                if navigate_to_page(driver, url, wait_selector):
-                    scraped_data[key] = scrape_func(driver)
+                if navigate_to_page(driver, config["url"], config["wait_selector"]):
+                    # Update progress: scraping
+                    if update_progress:
+                        mid_progress = (config["start_progress"] + config["end_progress"]) // 2
+                        update_progress(config["status_scraping"], mid_progress)
+                    
+                    scraped_data[key] = config["scrape_func"](driver)
+                    
+                    # Update progress: complete
+                    if update_progress:
+                        update_progress(config["status_complete"], config["end_progress"])
+                    
                     logger.info(f"Successfully scraped {key}")
                 else:
                     error_msg = f"Failed to navigate to {key} page"
@@ -218,7 +310,7 @@ class EnhancedScraper:
                     # Log navigation error (but don't count as critical failure)
                     self.error_tracker.log_error(
                         ErrorType.PAGE_LOAD_FAILED, error_msg, 
-                        {"page": key, "url": url, "critical": False}
+                        {"page": key, "url": config["url"], "critical": False}
                     )
                     
             except Exception as e:
@@ -381,9 +473,10 @@ class EnhancedScraper:
                 logger.warning(f"Error during driver quit: {quit_error}")
 
 def run_enhanced_scrape_for_user(user_id: str, username: str, password: str, 
-                                fcb_api_key: str, nopecha_api_key: str) -> Dict:
+                                fcb_api_key: str, nopecha_api_key: str,
+                                progress_callback=None) -> Dict:
     """
     Main function to run enhanced scraping with error tracking
     """
     scraper = EnhancedScraper(user_id)
-    return scraper.run_scrape_with_error_tracking(username, password, fcb_api_key, nopecha_api_key)
+    return scraper.run_scrape_with_error_tracking(username, password, fcb_api_key, nopecha_api_key, progress_callback)

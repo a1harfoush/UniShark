@@ -3,7 +3,7 @@
 // Type definitions for processed data
 export interface ProcessedNotification {
   id: string;
-  type: 'absence' | 'quiz' | 'assignment' | 'course';
+  type: 'absence' | 'quiz' | 'assignment' | 'course' | 'grade';
   title: string;
   course?: string;
   details?: string;
@@ -53,6 +53,11 @@ export const extractAllCourses = (data: any): string[] => {
 
   const courses = new Set<string>();
 
+  // From already-aggregated history/local data
+  if (Array.isArray(data.courses)) {
+    data.courses.forEach((course: string) => course && courses.add(course));
+  }
+
   // From quizzes
   if (data.quizzes?.quizzes_with_results) {
     data.quizzes.quizzes_with_results.forEach((q: any) => q.course && courses.add(q.course));
@@ -77,12 +82,108 @@ export const extractAllCourses = (data: any): string[] => {
     data.course_registration.available_courses.forEach((c: any) => c.name && courses.add(c.name));
   }
 
+  // From gradebook
+  if (data.gradebook?.courses) {
+    data.gradebook.courses.forEach((course: any) => course?.course_name && courses.add(course.course_name));
+  }
+
   // From absences
   if (data.absences?.absences) {
     data.absences.absences.forEach((a: any) => a.course && courses.add(a.course));
   }
 
   return Array.from(courses).filter(name => name && name !== "Unknown Course");
+};
+
+const buildGradeKey = (grade: any) =>
+  `${String(grade?.course || 'unknown').toLowerCase()}|${String(grade?.type || 'gradebook').toLowerCase()}|${String(grade?.name || 'unknown').toLowerCase()}`;
+
+const normalizeQuizGrade = (quiz: any) => ({
+  ...quiz,
+  course: quiz?.course || 'Unknown Course',
+  name: quiz?.name || 'Unknown',
+  type: quiz?.type || 'Quiz',
+  grade: quiz?.grade || '',
+});
+
+export const extractGradebookGrades = (data: any): any[] => {
+  if (!data?.gradebook?.courses || !Array.isArray(data.gradebook.courses)) return [];
+
+  const grades: any[] = [];
+
+  data.gradebook.courses.forEach((course: any) => {
+    const courseName = course?.course_name || 'Unknown Course';
+    const activities = Array.isArray(course?.activities) ? course.activities : [];
+
+    activities.forEach((activity: any) => {
+      const studentGrade = String(activity?.student_grade || '').trim();
+      if (!studentGrade || studentGrade === '--' || studentGrade === 'No Submission') {
+        return;
+      }
+
+      const maxGrade = String(activity?.max_grade || '').trim();
+      grades.push({
+        course: courseName,
+        name: activity?.name || 'Unknown',
+        type: activity?.type || 'Gradebook',
+        grade: maxGrade ? `${studentGrade}/${maxGrade}` : studentGrade,
+        student_grade: studentGrade,
+        max_grade: maxGrade,
+        percent: activity?.percent || '',
+        status: activity?.status || '',
+        attempts: activity?.attempts || '',
+      });
+    });
+  });
+
+  return grades;
+};
+
+export const extractAdditionalGradebookGrades = (data: any): any[] => {
+  const quizKeys = new Set<string>();
+
+  const nestedQuizGrades = Array.isArray(data?.quizzes?.quizzes_with_results)
+    ? data.quizzes.quizzes_with_results
+    : [];
+  nestedQuizGrades.forEach((quiz: any) => {
+    quizKeys.add(buildGradeKey({ ...quiz, type: 'Quiz' }));
+  });
+
+  return extractGradebookGrades(data).filter((grade) => !quizKeys.has(buildGradeKey(grade)));
+};
+
+export const extractAllGrades = (data: any): any[] => {
+  if (!data) return [];
+
+  const gradeMap = new Map<string, any>();
+  const addGrade = (grade: any) => {
+    const normalized = {
+      ...grade,
+      course: grade?.course || 'Unknown Course',
+      name: grade?.name || 'Unknown',
+      type: grade?.type || 'Gradebook',
+      grade: grade?.grade || grade?.student_grade || '',
+    };
+    gradeMap.set(buildGradeKey(normalized), normalized);
+  };
+
+  if (Array.isArray(data.grades)) {
+    data.grades.forEach(addGrade);
+  }
+
+  const flatQuizzes = Array.isArray(data.quizzes) ? data.quizzes : [];
+  flatQuizzes
+    .filter((quiz: any) => quiz?.grade && quiz.grade !== 'Not Graded')
+    .forEach((quiz: any) => addGrade(normalizeQuizGrade(quiz)));
+
+  const nestedQuizGrades = Array.isArray(data?.quizzes?.quizzes_with_results)
+    ? data.quizzes.quizzes_with_results
+    : [];
+  nestedQuizGrades.forEach((quiz: any) => addGrade(normalizeQuizGrade(quiz)));
+
+  extractAdditionalGradebookGrades(data).forEach(addGrade);
+
+  return Array.from(gradeMap.values());
 };
 
 /**
@@ -98,7 +199,10 @@ export const validateScrapedData = (data: any): boolean => {
     data.hasOwnProperty('quizzes') ||
     data.hasOwnProperty('assignments') ||
     data.hasOwnProperty('absences') ||
-    data.hasOwnProperty('course_registration');
+    data.hasOwnProperty('course_registration') ||
+    data.hasOwnProperty('gradebook') ||
+    data.hasOwnProperty('courses') ||
+    data.hasOwnProperty('grades');
 
   return hasValidStructure;
 };
@@ -283,6 +387,30 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
       details: sanitized.grade && sanitized.grade !== 'Not Graded' ? `Grade: ${sanitized.grade}` : 'Quiz available',
       timestamp,
       priority: calculateNotificationPriority(sanitized, 'quiz'),
+      isNew: sanitized.lastUpdated && new Date(sanitized.lastUpdated).getTime() > Date.now() - 24 * 60 * 60 * 1000
+    });
+  });
+
+  // Process additional gradebook grades as grade notifications so they don't
+  // get lost behind the existing quiz-only grade handling.
+  const gradeNotifications = dashboardData?.last_scrape
+    ? extractAdditionalGradebookGrades(dashboardData.last_scrape)
+    : (localData?.grades || []).filter(
+        (grade: any) => String(grade?.type || '').toLowerCase() !== 'quiz'
+      );
+
+  gradeNotifications.forEach((grade: any, index: number) => {
+    const sanitized = sanitizeDataForDisplay(grade, ['name', 'course']);
+    const timestamp = sanitized.lastUpdated || sanitized.firstSeen || new Date().toISOString();
+
+    notifications.push({
+      id: `grade-${sanitized.name}-${sanitized.course}-${index}`,
+      type: 'grade',
+      title: sanitized.name,
+      course: sanitized.course,
+      details: `${sanitized.type || 'Grade'} - ${sanitized.grade || sanitized.student_grade || 'Graded'}`,
+      timestamp,
+      priority: calculateNotificationPriority(sanitized, 'grade'),
       isNew: sanitized.lastUpdated && new Date(sanitized.lastUpdated).getTime() > Date.now() - 24 * 60 * 60 * 1000
     });
   });
