@@ -7,11 +7,15 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
-# Enable logging
+# Enable logging with reduced verbosity
 logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING
 )
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)  # Keep our bot logs but reduce httpx noise
+
+# Reduce httpx logging noise
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
@@ -52,27 +56,37 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     """Handle regular text messages."""
     message_text = update.message.text
     
-    if message_text == "كسمك":
+    if "كسمك" in message_text:
         await update.message.reply_text("الله يسامحك")
     elif "حرفوش" in message_text:
         await update.message.reply_text("حرفوش عمك")
 
 def main() -> None:
-    """Start the bot."""
+    """Start the bot with resource optimizations."""
     if not TELEGRAM_BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN is not set. The bot cannot start.")
         return
 
-    # Create the Application and pass it your bot's token.
-    application = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+    # Create the Application with optimizations and proper timeouts
+    application = (Application.builder()
+                  .token(TELEGRAM_BOT_TOKEN)
+                  .concurrent_updates(1)  # Limit concurrent updates
+                  .get_updates_read_timeout(30)  # Proper way to set read timeout
+                  .get_updates_write_timeout(30)  # Proper way to set write timeout
+                  .get_updates_connect_timeout(30)  # Proper way to set connect timeout
+                  .build())
 
-    # on different commands - answer in Telegram
+    # Add handlers
     application.add_handler(CommandHandler("start", start))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
-    # Run the bot until the user presses Ctrl-C
-    logger.info("Bot is starting...")
-    application.run_polling()
+    # Run with optimized settings
+    logger.info("Bot is starting with resource optimizations...")
+    application.run_polling(
+        poll_interval=30.0,  # Much longer polling interval (30 seconds)
+        timeout=20,          # Timeout for getUpdates
+        bootstrap_retries=2  # Fewer bootstrap retries
+    )
     logger.info("Bot has stopped.")
 
 if __name__ == "__main__":
