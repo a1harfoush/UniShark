@@ -2,25 +2,19 @@
 
 import React, { useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
-import { Calendar } from "@/components/ui/Calendar";
+import { CalendarGrid, CalendarNavigation, formatDateKey, isSameDay } from "@/components/ui/CalendarGrid";
 import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
 import { filterUpcomingTargets } from "@/lib/data-processing";
 import Link from "next/link";
-import { addDays, isSameDay, parseISO, format } from "date-fns";
+import { addDays, format, parseISO } from "date-fns";
 import type { UpcomingTarget } from "@/lib/data-processing";
 
 type EventType = "deadline" | "exam" | "quiz";
 
-interface CalendarEvent {
-  date: Date;
-  type: EventType;
-  target: UpcomingTarget;
-}
-
-const EVENT_COLORS: Record<EventType, { bg: string; glow: string; label: string }> = {
-  deadline: { bg: "bg-state-error", glow: "rgba(244, 67, 54, 0.6)", label: "DEADLINE" },
-  exam: { bg: "bg-state-warning", glow: "rgba(255, 145, 0, 0.6)", label: "EXAM" },
-  quiz: { bg: "bg-state-success", glow: "rgba(195, 232, 141, 0.6)", label: "QUIZ" },
+const EVENT_COLORS: Record<EventType, { bg: string; glow: string; label: string; line: string }> = {
+  deadline: { bg: "bg-state-error", glow: "rgba(244, 67, 54, 0.8)", label: "DEADLINE", line: "rgba(244, 67, 54, 1)" },
+  exam: { bg: "bg-state-warning", glow: "rgba(255, 145, 0, 0.6)", label: "EXAM", line: "rgba(255, 145, 0, 1)" },
+  quiz: { bg: "bg-state-success", glow: "rgba(195, 232, 141, 0.6)", label: "QUIZ", line: "rgba(195, 232, 141, 1)" },
 };
 
 function parseFlexibleDate(dateStr: string): Date | null {
@@ -42,7 +36,9 @@ function parseFlexibleDate(dateStr: string): Date | null {
 
 export default function CalendarPage() {
   const { data: allHistoryData } = useAllHistoryData();
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const today = new Date();
+  const [selectedDate, setSelectedDate] = useState<Date>(today);
+  const [currentMonth, setCurrentMonth] = useState<Date>(new Date(today.getFullYear(), today.getMonth(), 1));
 
   const comprehensiveData = useMemo(() => {
     if (allHistoryData) {
@@ -61,6 +57,23 @@ export default function CalendarPage() {
     return filterUpcomingTargets(comprehensiveData, null, 365);
   }, [comprehensiveData]);
 
+  // Build event map: dateKey -> { types: Set }
+  const eventMap = useMemo(() => {
+    const map: Record<string, { types: Set<string> }> = {};
+    allTargets.forEach((target) => {
+      if (!target.dueDate) return;
+      const date = parseFlexibleDate(target.dueDate);
+      if (!date) return;
+      const key = formatDateKey(date);
+      if (!map[key]) map[key] = { types: new Set() };
+      const type: EventType =
+        target.type === "assignment" ? "deadline" : target.type === "quiz" ? "quiz" : "quiz";
+      map[key].types.add(type);
+    });
+    return map;
+  }, [allTargets]);
+
+  // 7-day window tasks from selected date
   const weekTargets = useMemo(() => {
     if (!allTargets.length) return [];
     const endDate = addDays(selectedDate, 7);
@@ -72,41 +85,33 @@ export default function CalendarPage() {
     });
   }, [allTargets, selectedDate]);
 
-  const eventMap = useMemo(() => {
-    const map: Record<string, CalendarEvent[]> = {};
-    allTargets.forEach((target) => {
-      if (!target.dueDate) return;
-      const date = parseFlexibleDate(target.dueDate);
-      if (!date) return;
-      const key = format(date, "yyyy-MM-dd");
-      if (!map[key]) map[key] = [];
-      const type: EventType =
-        target.type === "assignment" ? "deadline" : target.type === "quiz" ? "quiz" : "quiz";
-      map[key].push({ date, type, target });
-    });
-    return map;
-  }, [allTargets]);
-
-  const getEventsForDate = (date: Date) => {
-    const key = format(date, "yyyy-MM-dd");
-    return eventMap[key] || [];
-  };
-
   const getUrgencyColor = (dueDate?: string) => {
     if (!dueDate) return "text-text-secondary";
-    const now = new Date();
     const deadline = parseFlexibleDate(dueDate);
     if (!deadline) return "text-text-secondary";
-    const diffMs = deadline.getTime() - now.getTime();
+    const diffMs = deadline.getTime() - new Date().getTime();
     const oneDayMs = 24 * 60 * 60 * 1000;
     if (diffMs <= oneDayMs) return "text-state-error";
     if (diffMs <= 2 * oneDayMs) return "text-state-warning";
     return "text-state-success";
   };
 
-  const today = new Date();
   const isToday = isSameDay(selectedDate, today);
   const getTypeIcon = (type: string) => (type === "quiz" ? "Q" : "A");
+
+  const goToPrevMonth = () => {
+    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
+  };
+
+  const goToNextMonth = () => {
+    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+  };
+
+  const goToToday = () => {
+    const now = new Date();
+    setSelectedDate(now);
+    setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+  };
 
   return (
     <div className="min-h-screen grid-background relative">
@@ -139,55 +144,57 @@ export default function CalendarPage() {
           <div className="h-px bg-gradient-to-r from-transparent via-accent-primary to-transparent opacity-50" />
         </div>
 
-        {/* Split layout: Calendar + 7-day Task Panel */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Left: Calendar */}
+        {/* Split layout: Calendar + 7-day Task Panel — equal 50/50 */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {/* Left: Full Calendar Grid */}
           <Card className="hud-card relative overflow-hidden">
             <div className="absolute top-1 left-1 w-3 h-3 border-l-2 border-t-2 border-accent-primary opacity-30" />
             <div className="absolute top-1 right-1 w-3 h-3 border-r-2 border-t-2 border-accent-primary opacity-30" />
             <div className="absolute bottom-1 left-1 w-3 h-3 border-l-2 border-b-2 border-accent-primary opacity-30" />
             <div className="absolute bottom-1 right-1 w-3 h-3 border-r-2 border-b-2 border-accent-primary opacity-30" />
 
-            <div className="p-4">
-              {/* Intensity legend */}
-              <div className="flex items-center justify-center gap-4 mb-4 pb-3 border-b border-state-disabled/30">
-                {Object.entries(EVENT_COLORS).map(([type, info]) => (
-                  <div key={type} className="flex items-center gap-1.5">
-                    <div
-                      className={`w-6 h-1.5 rounded-sm ${info.bg}`}
-                      style={{ boxShadow: `0 0 6px ${info.glow}` }}
-                    />
-                    <span className="font-mono text-xs text-text-secondary">
-                      {info.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <Calendar
-                mode="single"
-                selected={selectedDate}
-                onSelect={(date) => date && setSelectedDate(date)}
-                className="w-full"
+            <div className="p-4 md:p-6">
+              {/* Calendar navigation */}
+              <CalendarNavigation
+                currentMonth={currentMonth}
+                onPrevious={goToPrevMonth}
+                onNext={goToNextMonth}
+                onToday={goToToday}
               />
 
-              {/* Event Markers Legend */}
-              <div className="mt-4 pt-3 border-t border-state-disabled/30">
-                <div className="font-mono text-xs text-text-secondary mb-2">
-                  EVENT MARKERS:
-                </div>
-                <div className="flex flex-wrap gap-3">
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-3 h-3 rounded-full bg-state-error animate-pulse" />
-                    <span className="font-mono text-xs text-text-secondary">Deadline</span>
+              {/* Full calendar grid with intensity lines */}
+              <CalendarGrid
+                currentMonth={currentMonth}
+                selectedDate={selectedDate}
+                onSelect={(date) => {
+                  setSelectedDate(date);
+                  // If navigating to a date in a different month, update the visible month
+                  if (date.getMonth() !== currentMonth.getMonth() || date.getFullYear() !== currentMonth.getFullYear()) {
+                    setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+                  }
+                }}
+                eventMap={eventMap}
+                today={today}
+              />
+
+              {/* Intensity Legend */}
+              <div className="mt-4 pt-4 border-t border-state-disabled/30">
+                <div className="font-mono text-xs text-text-secondary mb-3">INTENSITY KEY:</div>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="h-1 w-full rounded-sm bg-state-error animate-pulse"
+                      style={{ boxShadow: "0 0 6px rgba(244, 67, 54, 0.8)" }} />
+                    <span className="font-mono text-xs text-text-secondary flex-shrink-0">Deadlines (RED MARK)</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-3 h-3 rounded-full bg-state-warning" />
-                    <span className="font-mono text-xs text-text-secondary">Exam</span>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1 w-8 rounded-sm bg-state-warning"
+                      style={{ boxShadow: "0 0 4px rgba(255, 145, 0, 0.6)" }} />
+                    <span className="font-mono text-xs text-text-secondary">Exams (Amber)</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-3 h-3 rounded-full bg-state-success" />
-                    <span className="font-mono text-xs text-text-secondary">Quiz</span>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1 w-8 rounded-sm bg-state-success"
+                      style={{ boxShadow: "0 0 4px rgba(195, 232, 141, 0.6)" }} />
+                    <span className="font-mono text-xs text-text-secondary">Quizzes (Green)</span>
                   </div>
                 </div>
               </div>
@@ -201,7 +208,7 @@ export default function CalendarPage() {
             <div className="absolute bottom-1 left-1 w-3 h-3 border-l-2 border-b-2 border-accent-primary opacity-30" />
             <div className="absolute bottom-1 right-1 w-3 h-3 border-r-2 border-b-2 border-accent-primary opacity-30" />
 
-            <div className="p-4 flex flex-col h-full">
+            <div className="p-4 md:p-6 flex flex-col" style={{ minHeight: "500px" }}>
               {/* Panel header */}
               <div className="flex items-center justify-between mb-4">
                 <div>
@@ -222,13 +229,16 @@ export default function CalendarPage() {
               </div>
 
               {/* Task list */}
-              <div className="flex-1 overflow-y-auto space-y-3 max-h-[480px] pr-1">
+              <div className="flex-1 overflow-y-auto space-y-3 max-h-[560px] pr-1 scrollbar-thin scrollbar-thumb-accent-primary scrollbar-track-background-secondary">
                 {weekTargets.length === 0 ? (
-                  <div className="flex items-center justify-center h-40">
+                  <div className="flex items-center justify-center h-48">
                     <div className="text-center">
-                      <div className="font-mono text-4xl text-text-secondary mb-2 opacity-50">✓</div>
-                      <p className="font-mono text-text-secondary text-sm">
+                      <div className="font-mono text-4xl text-text-secondary mb-3 opacity-50">✓</div>
+                      <p className="font-mono text-text-secondary text-sm mb-1">
                         NO EVENTS IN THIS WINDOW
+                      </p>
+                      <p className="font-mono text-xs text-text-secondary opacity-60">
+                        Click any date to view its 7-day window
                       </p>
                     </div>
                   </div>
@@ -241,21 +251,25 @@ export default function CalendarPage() {
                     return (
                       <div
                         key={`${target.type}-${target.name}-${index}`}
-                        className={`p-3 rounded border-l-4 transition-all duration-300 hover:translate-x-1`}
-                        style={{ borderLeftColor: eventInfo.glow.replace("rgba(", "rgba(").replace(", 0.6)", ", 0.8)") }}
+                        className="p-3 rounded transition-all duration-300 hover:translate-x-1"
+                        style={{
+                          borderLeft: `3px solid ${eventInfo.glow}`,
+                          background: `${eventInfo.glow.replace("0.8", "0.05")}`,
+                        }}
                       >
                         <div className="flex items-start gap-3">
+                          {/* RED MARK for deadlines */}
                           {isDeadline && (
                             <div className="flex-shrink-0 mt-0.5">
                               <div
-                                className="w-3 h-3 rounded-full bg-state-error animate-pulse"
-                                style={{ boxShadow: "0 0 8px rgba(244, 67, 54, 0.8)" }}
+                                className="w-3.5 h-3.5 rounded-full bg-state-error animate-pulse flex-shrink-0"
+                                style={{ boxShadow: "0 0 10px rgba(244, 67, 54, 0.9)" }}
                               />
                             </div>
                           )}
 
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
+                            <div className="flex items-center gap-2 mb-1 flex-wrap">
                               <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueDate)}`}>
                                 {getTypeIcon(target.type)}:
                               </span>
@@ -263,12 +277,18 @@ export default function CalendarPage() {
                                 {target.timeRemaining}
                               </span>
                               {isDeadline && (
-                                <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-state-error/20 text-state-error">
+                                <span
+                                  className="font-mono text-[10px] px-1.5 py-0.5 rounded font-bold"
+                                  style={{
+                                    background: "rgba(244, 67, 54, 0.2)",
+                                    color: "rgba(244, 67, 54, 1)",
+                                  }}
+                                >
                                   DEADLINE
                                 </span>
                               )}
                             </div>
-                            <h4 className="font-mono text-sm text-text-primary font-bold mb-1 truncate">
+                            <h4 className="font-mono text-sm text-text-primary font-bold mb-1 leading-tight">
                               {target.name}
                             </h4>
                             <p className="font-mono text-xs text-text-secondary">

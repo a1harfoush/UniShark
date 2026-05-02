@@ -11,15 +11,14 @@ interface HuntFeedTimelineProps {
   isScanning?: boolean;
 }
 
-// Inline helper — avoids importing unused state
 function getStatusColor(type: string) {
   switch (type) {
-    case "assignment": return "border-accent-primary bg-accent-primary/10";
-    case "grade": return "border-state-success bg-state-success/10";
-    case "quiz": return "border-state-warning bg-state-warning/10";
-    case "absence": return "border-state-error bg-state-error/10";
-    case "course": return "border-text-secondary bg-text-secondary/10";
-    default: return "border-accent-primary bg-accent-primary/10";
+    case "assignment": return { border: "border-accent-primary", bg: "bg-accent-primary/10", text: "text-accent-primary" };
+    case "grade": return { border: "border-state-success", bg: "bg-state-success/10", text: "text-state-success" };
+    case "quiz": return { border: "border-state-warning", bg: "bg-state-warning/10", text: "text-state-warning" };
+    case "absence": return { border: "border-state-error", bg: "bg-state-error/10", text: "text-state-error" };
+    case "course": return { border: "border-text-secondary", bg: "bg-text-secondary/10", text: "text-text-secondary" };
+    default: return { border: "border-accent-primary", bg: "bg-accent-primary/10", text: "text-accent-primary" };
   }
 }
 
@@ -77,16 +76,16 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
   }, [groupedByDate]);
 
   return (
-    <Card className={`relative overflow-hidden h-full ${isScanning ? "animate-pulse" : ""}`}>
+    <Card className={`relative overflow-hidden h-full flex flex-col ${isScanning ? "animate-pulse" : ""}`}>
       {/* Corner brackets */}
       <div className="absolute top-2 left-2 w-4 h-4 border-l-2 border-t-2 border-accent-primary opacity-30" />
       <div className="absolute top-2 right-2 w-4 h-4 border-r-2 border-t-2 border-accent-primary opacity-30" />
       <div className="absolute bottom-2 left-2 w-4 h-4 border-l-2 border-b-2 border-accent-primary opacity-30" />
       <div className="absolute bottom-2 right-2 w-4 h-4 border-r-2 border-b-2 border-accent-primary opacity-30" />
 
-      <div className="p-4 md:p-6 flex flex-col h-full">
-        {/* Header — always visible, no collapse */}
-        <div className="flex items-center justify-between mb-4">
+      {/* Header */}
+      <div className="p-4 md:p-6 pb-0">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-xl" role="img" aria-label="Hunt">🔍</span>
             <h3
@@ -100,68 +99,130 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
             </span>
           </div>
         </div>
+      </div>
 
-        {/* Full timeline — always expanded */}
-        <div className="flex-1 overflow-y-auto space-y-4 pr-1 max-h-[400px] scrollbar-thin scrollbar-thumb-accent-primary scrollbar-track-background-secondary">
-          {sortedDates.length === 0 ? (
-            <div className="flex items-center justify-center h-32">
-              <div className="text-center">
-                <div className="font-mono text-3xl text-text-secondary mb-2 opacity-50">&gt;</div>
-                <p className="font-mono text-text-secondary text-sm">
-                  NO HUNT ACTIVITY DETECTED
-                </p>
-              </div>
+      {/* Vertical Timeline — takes full remaining height */}
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
+        {sortedDates.length === 0 ? (
+          <div className="flex items-center justify-center h-40">
+            <div className="text-center">
+              <div className="font-mono text-4xl text-text-secondary mb-2 opacity-50">&gt;</div>
+              <p className="font-mono text-text-secondary text-sm">
+                NO HUNT ACTIVITY DETECTED
+              </p>
             </div>
-          ) : (
-            sortedDates.slice(0, 5).map((date) => (
-              <div key={date} className="space-y-2">
-                {/* Date header */}
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full border border-accent-primary flex items-center justify-center font-mono text-xs text-accent-primary">
-                    {new Date(date).getDate()}
-                  </div>
-                  <div>
-                    <div className="font-mono text-xs text-accent-primary font-bold">
-                      {date}
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Vertical timeline line — runs full height */}
+            <div
+              className="absolute left-[2.25rem] top-0 bottom-0 w-px bg-accent-primary/30"
+              aria-hidden="true"
+            />
+
+            {sortedDates.slice(0, 8).map((date, dateIndex) => {
+              const isFirst = dateIndex === 0;
+              const isLast = dateIndex === sortedDates.slice(0, 8).length - 1;
+              const items = groupedByDate[date];
+
+              return (
+                <div key={date} className="relative flex gap-3 mb-6 last:mb-0">
+                  {/* Left: Date circle on the line */}
+                  <div className="flex-shrink-0 w-10 flex items-start justify-center pt-1">
+                    <div
+                      className={`
+                        w-10 h-10 rounded-full border-2 flex flex-col items-center justify-center
+                        font-mono text-xs font-bold z-10
+                        ${isFirst
+                          ? "border-accent-primary bg-background-primary text-accent-primary shadow-glow"
+                          : "border-state-disabled/50 bg-background-secondary text-text-secondary"}
+                      `}
+                      style={isFirst ? { boxShadow: "0 0 8px rgba(137, 221, 255, 0.5)" } : {}}
+                    >
+                      <span className="leading-none">{new Date(date).getDate()}</span>
+                      <span className="text-[9px] leading-none mt-0.5 opacity-70">
+                        {new Date(date).toLocaleDateString("en-US", { month: "short" })}
+                      </span>
                     </div>
-                    <div className="font-mono text-xs text-text-secondary">
-                      {groupedByDate[date].length} items
+                  </div>
+
+                  {/* Right: Date label + items */}
+                  <div className="flex-1 min-w-0 pt-1">
+                    {/* Date header */}
+                    <div className="mb-2">
+                      <div className="font-mono text-xs text-accent-primary font-bold">
+                        {date}
+                      </div>
+                      <div className="font-mono text-xs text-text-secondary">
+                        {items.length} {items.length === 1 ? "item" : "items"} detected
+                      </div>
+                    </div>
+
+                    {/* Items */}
+                    <div className="space-y-2">
+                      {items.map((notification, index) => {
+                        const colors = getStatusColor(notification.type);
+                        return (
+                          <div
+                            key={`${notification.type}-${notification.title}-${index}`}
+                            className={`
+                              flex items-start gap-2 p-2 rounded
+                              border-l-2 ${colors.border} ${colors.bg}
+                              transition-all duration-200
+                              hover:translate-x-1
+                            `}
+                          >
+                            <span className="text-lg flex-shrink-0 mt-[-2px]">
+                              {getIcon(notification.type)}
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-0.5">
+                                <span className={`font-mono text-[10px] font-bold uppercase ${colors.text}`}>
+                                  {notification.type}
+                                </span>
+                                {notification.priority && (
+                                  <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                                    notification.priority === "high"
+                                      ? "bg-state-error/20 text-state-error"
+                                      : notification.priority === "medium"
+                                      ? "bg-state-warning/20 text-state-warning"
+                                      : "bg-state-success/20 text-state-success"
+                                  }`}>
+                                    {notification.priority}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-mono text-xs text-text-primary font-bold truncate leading-tight">
+                                {notification.title}
+                              </p>
+                              {notification.course && (
+                                <p className="font-mono text-xs text-text-secondary truncate mt-0.5">
+                                  📚 {notification.course}
+                                </p>
+                              )}
+                              {notification.details && (
+                                <p className={`font-mono text-xs mt-0.5 ${colors.text} truncate`}>
+                                  {notification.details}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
-
-                {/* Items */}
-                {groupedByDate[date].map((notification, index) => (
-                  <div
-                    key={`${notification.type}-${notification.title}-${index}`}
-                    className={`ml-10 p-2 rounded border-l-2 ${getStatusColor(notification.type)}`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg">{getIcon(notification.type)}</span>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-mono text-xs text-text-primary font-bold truncate">
-                          {notification.title}
-                        </p>
-                        {notification.course && (
-                          <p className="font-mono text-xs text-text-secondary truncate">
-                            📚 {notification.course}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="mt-4 pt-3 border-t border-state-disabled/30">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-xs text-text-secondary">TIMELINE_STATUS:</span>
-            <span className="font-mono text-xs text-state-success animate-pulse">TRACKING</span>
+              );
+            })}
           </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="p-4 md:p-6 pt-0 mt-auto">
+        <div className="pt-3 border-t border-state-disabled/30 flex items-center justify-between">
+          <span className="font-mono text-xs text-text-secondary">TIMELINE_STATUS:</span>
+          <span className="font-mono text-xs text-state-success animate-pulse">TRACKING</span>
         </div>
       </div>
     </Card>
