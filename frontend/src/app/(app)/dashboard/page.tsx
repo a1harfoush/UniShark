@@ -9,23 +9,15 @@ import { useHistoryStats, useAllHistoryData, useHistoryList } from "@/lib/hooks/
 import OnboardingPrompt from "@/components/dashboard/OnboardingPrompt";
 import ScanProgress from "@/components/dashboard/ScanProgress";
 import ManualScanButton from "@/components/dashboard/ManualScanButton";
-import KPICard from "@/components/dashboard/KPICard";
-import NotificationFeed from "@/components/dashboard/NotificationFeed";
-import UpcomingTargets from "@/components/dashboard/UpcomingTargets";
-import AbsenceTracker from "@/components/dashboard/AbsenceTracker";
-import LocalDataArchive from "@/components/dashboard/LocalDataArchive";
-import AutomationStatus from "@/components/dashboard/AutomationStatus";
+import HuntFeedTimeline from "@/components/dashboard/HuntFeedTimeline";
+import AbsenceProgressWidget from "@/components/dashboard/AbsenceProgressWidget";
+import TacticalScheduleWidget from "@/components/dashboard/TacticalScheduleWidget";
 
 import { useDashboard } from "@/lib/context/DashboardContext";
 import { useEffect } from "react";
-import { filterTargetsToday } from "@/lib/data-processing";
-import { 
+import {
   DashboardErrorBoundary,
-  KPIErrorBoundary,
-  NotificationErrorBoundary,
-  TargetsErrorBoundary,
   AbsenceErrorBoundary,
-  ArchiveErrorBoundary,
   ScanErrorBoundary
 } from "@/components/error-boundaries";
 
@@ -115,68 +107,27 @@ function DashboardView() {
             )}
           </ScanErrorBoundary>
           
-          {/* KPI Cards - Key Metrics */}
-          <KPIErrorBoundary>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <KPICard 
-                title="TARGETS_TODAY" 
-                value={filterTargetsToday(allHistoryData || localData, dashboardData)} 
-                subtitle="DUE IN 24H"
-                href="/history"
-                priority={filterTargetsToday(allHistoryData || localData, dashboardData) > 0 ? "high" : "low"}
-              />
-              <KPICard 
-                title="TOTAL_ABSENCES" 
-                value={allHistoryData?.absences?.length || localData?.absences?.length || dashboardData.stats.new_absences || 0} 
-                subtitle="DETECTED"
-                href="/history"
-                priority={(allHistoryData?.absences?.length || localData?.absences?.length || dashboardData.stats.new_absences || 0) > 3 ? "high" : "medium"}
-              />
-              <KPICard 
-                title="TOTAL_SCRAPES" 
-                value={dashboardData.stats.total_scrapes || 0} 
-                subtitle={`${dashboardData.stats.successful_scrapes || 0} SUCCESSFUL`}
-                href="/history"
-                priority="low"
-              />
-              <AutomationStatus />
-            </div>
-          </KPIErrorBoundary>
-          
-          {/* Data Panels */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-            <NotificationErrorBoundary>
-              <NotificationFeed
+          {/* Key Metrics - Tactical + Absence Overview */}
+          <AbsenceErrorBoundary>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <TacticalScheduleWidget
                 localData={localData}
                 dashboardData={dashboardData}
                 isScanning={isScanning}
               />
-            </NotificationErrorBoundary>
-            <TargetsErrorBoundary>
-              <UpcomingTargets
-                localData={localData}
-                dashboardData={dashboardData}
+              <AbsenceProgressWidget
+                absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.scraped_data?.absences?.absences || []}
                 isScanning={isScanning}
               />
-            </TargetsErrorBoundary>
-            <div className="md:col-span-2 lg:col-span-1">
-              <AbsenceErrorBoundary>
-                <AbsenceTracker
-                  absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.scraped_data?.absences?.absences || []}
-                  isScanning={isScanning}
-                />
-              </AbsenceErrorBoundary>
             </div>
-          </div>
+          </AbsenceErrorBoundary>
           
-          {/* Local Data Archive - Footer */}
-          <ArchiveErrorBoundary>
-            <LocalDataArchive 
-              localData={localData}
-              dashboardData={dashboardData}
-              isScanning={isScanning}
-            />
-          </ArchiveErrorBoundary>
+          {/* Hunt Feed Timeline - Color-coded log */}
+          <HuntFeedTimeline
+            localData={localData}
+            dashboardData={dashboardData}
+            isScanning={isScanning}
+          />
         </div>
       )}
       </div>

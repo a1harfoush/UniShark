@@ -18,7 +18,7 @@ export default function Header() {
   const { isScanning } = useDashboard();
 
   return (
-    <header className="bg-background-secondary/50 border-b border-state-disabled/50 backdrop-blur-sm sticky top-0 z-40">
+    <header className="bg-background-secondary/50 border-b border-state-disabled/50 backdrop-blur-sm sticky top-0 z-50">
       <nav className="container mx-auto flex items-center justify-between p-3 md:p-4">
         {/* Left Side: App Logo */}
         <div className="flex items-center gap-4">
