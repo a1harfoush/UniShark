@@ -93,19 +93,10 @@ function DashboardView() {
           <OnboardingPrompt />
         ) : (
           <div className="space-y-6">
-            {/* Top Row: Hunt Feed + Manual Hunt Protocol side by side */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {/* Hunt Feed — takes 1/3 width */}
-              <div className="lg:col-span-1">
-                <HuntFeedTimeline
-                  localData={localData}
-                  dashboardData={dashboardData}
-                  isScanning={isScanning}
-                />
-              </div>
-
-              {/* Manual Hunt Protocol — takes 2/3 width */}
-              <div className="lg:col-span-2">
+            {/* Top Row: Manual Hunt Protocol + Hunt Feed (equal height) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Left: Manual Hunt Protocol + KPIs stacked */}
+              <div className="flex flex-col gap-4">
                 <ScanErrorBoundary>
                   {isScanning ? (
                     <ScanProgress logs={scanLogs} />
@@ -116,7 +107,7 @@ function DashboardView() {
 
                 {/* Key Metrics — Tactical + Absence Overview */}
                 <AbsenceErrorBoundary>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <TacticalScheduleWidget
                       localData={localData}
                       dashboardData={dashboardData}
@@ -128,6 +119,15 @@ function DashboardView() {
                     />
                   </div>
                 </AbsenceErrorBoundary>
+              </div>
+
+              {/* Right: Hunt Feed — matches left column height */}
+              <div className="flex flex-col">
+                <HuntFeedTimeline
+                  localData={localData}
+                  dashboardData={dashboardData}
+                  isScanning={isScanning}
+                />
               </div>
             </div>
 
