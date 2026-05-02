@@ -12,6 +12,7 @@ import ManualScanButton from "@/components/dashboard/ManualScanButton";
 import HuntFeedTimeline from "@/components/dashboard/HuntFeedTimeline";
 import AbsenceProgressWidget from "@/components/dashboard/AbsenceProgressWidget";
 import TacticalScheduleWidget from "@/components/dashboard/TacticalScheduleWidget";
+import LocalDataArchive from "@/components/dashboard/LocalDataArchive";
 
 import { useDashboard } from "@/lib/context/DashboardContext";
 import { useEffect } from "react";
@@ -21,13 +22,11 @@ import {
   ScanErrorBoundary
 } from "@/components/error-boundaries";
 
-
-
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 10 * 60 * 1000, // 10 minutes
-      gcTime: 30 * 60 * 1000, // 30 minutes
+      staleTime: 10 * 60 * 1000,
+      gcTime: 30 * 60 * 1000,
       refetchOnWindowFocus: false,
       refetchOnMount: false,
       refetchOnReconnect: false,
@@ -39,19 +38,15 @@ const queryClient = new QueryClient({
 function DashboardView() {
   const { dashboardData, isLoading, isError, error, runManualScan, isScanning, scanLogs } = useDashboardData();
   const { setIsScanning } = useDashboard();
-  
-  // Ensure user-specific localStorage
+
   useUserSpecificLocalStorage();
-  
-  // Fetch history data similar to history page for consistency
+
   const { data: historyStats } = useHistoryStats();
   const { data: allHistoryData } = useAllHistoryData();
   const { data: historyList } = useHistoryList();
-  
-  // Integrate local storage with dashboard data
+
   const localData = useLocalScrapeData(dashboardData?.last_scrape);
 
-  // Update the context when the scanning state changes
   useEffect(() => {
     setIsScanning(isScanning);
   }, [isScanning, setIsScanning]);
@@ -71,14 +66,14 @@ function DashboardView() {
   return (
     <div className="min-h-screen grid-background relative">
       {/* Scanline overlay */}
-      <div 
+      <div
         className="absolute inset-0 pointer-events-none opacity-10"
         style={{
           backgroundImage: 'linear-gradient(rgba(18, 18, 18, 0.5) 50%, rgba(0, 0, 0, 0.25) 50%)',
           backgroundSize: '100% 4px'
         }}
       />
-      
+
       <div className="relative z-10 p-4 md:p-6">
         {/* Enhanced Header */}
         <div className="mb-4 md:mb-6 lg:mb-8">
@@ -93,43 +88,57 @@ function DashboardView() {
           </div>
           <div className="h-px bg-gradient-to-r from-transparent via-accent-primary to-transparent opacity-50"></div>
         </div>
-      
-      {!dashboardData.is_onboarded ? (
-        <OnboardingPrompt />
-      ) : (
-        <div className="space-y-6">
-          {/* Scan Progress - Top Priority */}
-          <ScanErrorBoundary>
-            {isScanning ? (
-                <ScanProgress logs={scanLogs} />
-            ) : (
-                <ManualScanButton onClick={() => runManualScan()} />
-            )}
-          </ScanErrorBoundary>
-          
-          {/* Key Metrics - Tactical + Absence Overview */}
-          <AbsenceErrorBoundary>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <TacticalScheduleWidget
-                localData={localData}
-                dashboardData={dashboardData}
-                isScanning={isScanning}
-              />
-              <AbsenceProgressWidget
-                absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.scraped_data?.absences?.absences || []}
-                isScanning={isScanning}
-              />
+
+        {!dashboardData.is_onboarded ? (
+          <OnboardingPrompt />
+        ) : (
+          <div className="space-y-6">
+            {/* Top Row: Hunt Feed + Manual Hunt Protocol side by side */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* Hunt Feed — takes 1/3 width */}
+              <div className="lg:col-span-1">
+                <HuntFeedTimeline
+                  localData={localData}
+                  dashboardData={dashboardData}
+                  isScanning={isScanning}
+                />
+              </div>
+
+              {/* Manual Hunt Protocol — takes 2/3 width */}
+              <div className="lg:col-span-2">
+                <ScanErrorBoundary>
+                  {isScanning ? (
+                    <ScanProgress logs={scanLogs} />
+                  ) : (
+                    <ManualScanButton onClick={() => runManualScan()} />
+                  )}
+                </ScanErrorBoundary>
+
+                {/* Key Metrics — Tactical + Absence Overview */}
+                <AbsenceErrorBoundary>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                    <TacticalScheduleWidget
+                      localData={localData}
+                      dashboardData={dashboardData}
+                      isScanning={isScanning}
+                    />
+                    <AbsenceProgressWidget
+                      absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.scraped_data?.absences?.absences || []}
+                      isScanning={isScanning}
+                    />
+                  </div>
+                </AbsenceErrorBoundary>
+              </div>
             </div>
-          </AbsenceErrorBoundary>
-          
-          {/* Hunt Feed Timeline - Color-coded log */}
-          <HuntFeedTimeline
-            localData={localData}
-            dashboardData={dashboardData}
-            isScanning={isScanning}
-          />
-        </div>
-      )}
+
+            {/* Local Data Archive — Footer */}
+            <LocalDataArchive
+              localData={localData}
+              dashboardData={dashboardData}
+              isScanning={isScanning}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
