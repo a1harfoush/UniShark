@@ -162,7 +162,7 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
               <span className="text-xs text-text-secondary font-mono">
                 TACTICAL DEPRIVATION
               </span>
-              <Link href="/absence" className="text-xs text-accent-primary hover:text-text-heading transition-colors font-mono cursor-pointer">
+              <span className="text-xs text-accent-primary hover:text-text-heading transition-colors font-mono cursor-pointer">
                 [DETAILS]
               </span>
             </div>
@@ -171,11 +171,11 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
           {/* Priority indicator */}
           {totalAbsences >= 4 && (
             <div className="absolute top-2 right-8">
-              <div 
+              <div
                 className={`w-2 h-2 rounded-full ${
                   totalAbsences >= maxAbsences ? 'bg-state-error animate-glow' : 'bg-state-warning'
                 } animate-pulse`}
-                style={{ 
+                style={{
                   boxShadow: `0 0 6px ${
                     totalAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' : 'rgba(255, 145, 0, 0.6)'
                   }`
