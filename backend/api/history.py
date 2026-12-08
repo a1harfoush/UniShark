@@ -22,6 +22,7 @@ class OverallStats(BaseModel):
     total_courses: int
     total_quizzes: int
     total_assignments: int
+    total_scrapes: int = 0
 
 router = APIRouter()
 
@@ -69,10 +70,14 @@ def get_overall_stats(
             break
         offset += len(rows)
 
+    total_scrapes_response = db.table('scrape_history').select('id', count='exact', head=True).eq('user_id', user_id).execute()
+    total_scrapes = total_scrapes_response.count if total_scrapes_response.count is not None else offset
+
     return OverallStats(
         total_courses=len(total_courses),
         total_quizzes=total_quizzes,
-        total_assignments=total_assignments
+        total_assignments=total_assignments,
+        total_scrapes=total_scrapes,
     )
 
 class AllData(BaseModel):
@@ -161,16 +166,10 @@ def get_scrape_history_detail(
     db: Client = Depends(get_supabase_client)
 ):
 
-    # 2. Fetch the specific history entry
-    detail_response = db.table('scrape_history').select('scraped_data, user_id').eq('id', scrape_id).limit(1).execute()
+    # 2. Fetch the specific history entry scoped to the authenticated user (same 404 on missing or foreign ID)
+    detail_response = db.table('scrape_history').select('scraped_data').eq('id', scrape_id).eq('user_id', user_id).limit(1).execute()
 
     if not detail_response.data:
         raise HTTPException(status_code=404, detail="History record not found")
-    
-    detail_data = detail_response.data[0]
 
-    # 3. Security check: Make sure the fetched record belongs to the authenticated user
-    if detail_data['user_id'] != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized to view this record")
-
-    return detail_data
+    return detail_response.data[0]

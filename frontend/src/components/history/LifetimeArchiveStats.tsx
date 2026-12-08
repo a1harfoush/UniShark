@@ -72,7 +72,7 @@ export default function LifetimeArchiveStats() {
                 <div className="p-4 bg-background-secondary/50 rounded border border-accent-primary/20 text-center">
                     <p className="font-mono text-3xl text-accent-primary animate-glowPulse"
                        style={{ textShadow: '0 0 8px rgba(137, 221, 255, 0.6)' }}>
-                        {historyList?.length ?? 0}
+                        {historyStats?.total_scrapes ?? historyList?.length ?? 0}
                     </p>
                     <p className="text-xs text-text-secondary font-heading">TOTAL SCRAPES</p>
                 </div>

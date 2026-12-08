@@ -1,9 +1,8 @@
 import nextJest from "next/jest.js";
-import type { Config } from "jest";
 
 const createJestConfig = nextJest({ dir: "./" });
 
-const config: Config = {
+const config = {
   maxWorkers: 2,
   testEnvironment: "jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],

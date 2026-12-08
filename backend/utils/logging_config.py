@@ -54,6 +54,10 @@ def configure_cairo_logging():
         for handler in logger.handlers:
             handler.setFormatter(formatter)
     
+    # Prevent httpx/httpcore from logging secret-bearing URLs (e.g. Telegram bot token)
+    logging.getLogger('httpx').setLevel(logging.WARNING)
+    logging.getLogger('httpcore').setLevel(logging.WARNING)
+
     # If no handlers exist, create a console handler
     if not root_logger.handlers:
         console_handler = logging.StreamHandler()

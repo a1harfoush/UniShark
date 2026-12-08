@@ -6,7 +6,7 @@ Supports Discord, Telegram, and Email notifications with rich formatting
 import os
 import requests
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 import json
@@ -64,7 +64,7 @@ class UniSharkNotificationService:
             "title": f"🦈 {notification_data.title}",
             "description": notification_data.message,
             "color": self._get_urgency_color(notification_data.urgency),
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "footer": {
                 "text": "UniShark - Your Academic Assistant",
                 "icon_url": "https://raw.githubusercontent.com/yourusername/unishark/main/logo/unishark-icon.png"
@@ -170,7 +170,7 @@ class UniSharkNotificationService:
                     message += f"\\.\\.\\. and {len(notification_data.assignments) - 3} more assignments\n\n"
             
             message += f"Priority: {urgency_emoji} {escape_markdown_v2(notification_data.urgency.title())}\n"
-            message += f"Time: {escape_markdown_v2(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))}"
+            message += f"Time: {escape_markdown_v2(datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'))}"
             
             url = f"https://api.telegram.org/bot{self.telegram_bot_token}/sendMessage"
             
@@ -258,7 +258,7 @@ class UniSharkNotificationService:
             html_content += f"""
                     </div>
                     <div class="footer">
-                        <p>This notification was sent by UniShark at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
+                        <p>This notification was sent by UniShark at {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</p>
                         <p>UniShark - Your Academic Assistant 🦈</p>
                     </div>
                 </div>

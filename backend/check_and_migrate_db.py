@@ -98,7 +98,7 @@ def show_migration_instructions(schema_status):
     print("1. Open your Supabase dashboard")
     print("2. Go to the SQL Editor")
     print("3. Copy and paste the contents of:")
-    print("   backend/db/quick_migration_fix.sql")
+    print("   backend/db/migrations/001_finalize_schema.sql")
     print("4. Run the SQL commands")
     print("5. Restart your application")
     

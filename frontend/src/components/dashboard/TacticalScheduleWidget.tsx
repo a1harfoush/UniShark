@@ -43,10 +43,11 @@ export default function TacticalScheduleWidget({ localData, dashboardData, isSca
   // Count deadlines (items due within 7 days)
   const deadlineCount = upcomingTargets.length;
 
-  const getUrgencyColor = (dueDate?: string) => {
-    if (!dueDate) return 'text-text-secondary';
+  const getUrgencyColor = (dueValue?: string) => {
+    if (!dueValue) return 'text-text-secondary';
     const now = new Date();
-    const deadline = new Date(dueDate);
+    const deadline = new Date(dueValue);
+    if (Number.isNaN(deadline.getTime())) return 'text-text-secondary';
     const diffMs = deadline.getTime() - now.getTime();
     const oneDayMs = 24 * 60 * 60 * 1000;
     if (diffMs <= oneDayMs) return 'text-state-error';
@@ -112,13 +113,13 @@ export default function TacticalScheduleWidget({ localData, dashboardData, isSca
               <div className="mt-3 pt-3 border-t border-state-disabled/30 space-y-2">
                 {upcomingTargets.slice(0, 3).map((target, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueDate)}`}>
+                    <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueAt ?? target.dueDate)}`}>
                       {target.type === 'quiz' ? 'Q' : 'A'}
                     </span>
                     <span className="font-mono text-xs text-text-primary truncate flex-1">
                       {target.name}
                     </span>
-                    <span className={`font-mono text-xs ${getUrgencyColor(target.dueDate)}`}>
+                    <span className={`font-mono text-xs ${getUrgencyColor(target.dueAt ?? target.dueDate)}`}>
                       {target.timeRemaining}
                     </span>
                   </div>

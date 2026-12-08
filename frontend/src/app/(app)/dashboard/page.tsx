@@ -121,7 +121,7 @@ function DashboardView() {
                       isScanning={isScanning}
                     />
                     <AbsenceProgressWidget
-                      absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.scraped_data?.absences?.absences || []}
+                      absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.absences?.absences || []}
                       isScanning={isScanning}
                     />
                   </div>

@@ -298,10 +298,33 @@ export function useDashboardData() {
             if (!["SUCCESS", "FAILURE", "UNKNOWN"].includes(status)) return;
 
             completedTask.current = activeTaskId;
-            const message = status === "UNKNOWN" ? "Hunt status is unavailable." : `Hunt finished with status: ${status}`;
+            const outcomeStatus = typeof taskStatus?.result === "object" && taskStatus?.result !== null
+                ? String((taskStatus.result as Record<string, unknown>).status ?? "").toUpperCase()
+                : "";
+            const isSuspended = status === "SUCCESS" && outcomeStatus === "SUSPENDED";
+            const isAppFailure = status === "FAILURE" || (status === "SUCCESS" && outcomeStatus === "FAILED");
+            const isActiveAlready = status === "SUCCESS" && outcomeStatus === "ACTIVE";
+            const succeeded = status === "SUCCESS" && !isSuspended && !isAppFailure;
+
+            const message = status === "UNKNOWN"
+                ? "Hunt status is unavailable."
+                : isSuspended
+                    ? "Scraping is suspended. Check Settings and reset suspension."
+                    : isActiveAlready
+                        ? "A hunt is already active for your account."
+                        : isAppFailure
+                            ? "Hunt failed. Check your credentials or scraping status."
+                            : `Hunt finished with status: ${status}`;
             setScanLogs(prev => [...prev, `> ${message}`]);
-            completeProgressSimulation(status === "SUCCESS");
-            if (status === "UNKNOWN") updateScanProgress({ message, percentage: 0 });
+            completeProgressSimulation(succeeded);
+            if (status === "UNKNOWN" || isSuspended || isAppFailure || isActiveAlready) {
+                updateScanProgress({ message, percentage: succeeded ? 100 : 0 });
+            }
+            if (isSuspended) {
+                toast.error("Scraping is suspended. Update credentials or reset suspension.");
+            } else if (isAppFailure) {
+                toast.error("Hunt failed. Check your DULMS credentials or error logs.");
+            }
 
             for (const key of ["dashboardData", "allHistoryData", "historyStats", "historyList", "dashboard_telemetry"]) {
                 void queryClient.invalidateQueries({ queryKey: [key, userId] });

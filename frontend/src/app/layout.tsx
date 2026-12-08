@@ -4,6 +4,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { initializeErrorTracker } from "@/lib/error-tracker";
 import ScanlineOverlay from "@/components/ScanlineOverlay";
+import AuthStorageCleanup from "@/components/auth/AuthStorageCleanup";
 
 initializeErrorTracker();
 
@@ -183,6 +184,7 @@ export default function RootLayout({
         <body className="bg-background-primary text-text-primary font-body">
           {/* Permanent scanline overlay for Terminal Glow aesthetic */}
           <ScanlineOverlay />
+          <AuthStorageCleanup />
           {children}
         </body>
       </html>

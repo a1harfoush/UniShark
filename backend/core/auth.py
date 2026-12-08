@@ -118,6 +118,9 @@ def get_current_clerk_id(authorization: str | None = Header(None)) -> str:
             origins and claims.get("azp") not in origins
         ):
             raise ValueError("Invalid claims")
+        from api.clerk_webhooks import is_clerk_user_deleted
+        if is_clerk_user_deleted(claims["sub"]):
+            raise ValueError("Deleted subject")
         return claims["sub"]
     except (ValueError, KeyError, TypeError, AttributeError, jwt.PyJWTError, requests.RequestException):
         raise HTTPException(status_code=401, detail="Authentication failed", headers={"WWW-Authenticate": "Bearer"}) from None

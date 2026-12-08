@@ -233,6 +233,7 @@ def fake_redis_and_readiness(monkeypatch):
     monkeypatch.setattr(redis_store, "get_redis", lambda: None)
     monkeypatch.setattr(rate_limit.store, "fallback", ExpiringStore())
     monkeypatch.setattr(task_store.store, "fallback", ExpiringStore())
+    monkeypatch.setattr(clerk_webhooks.webhook_state_store, "fallback", ExpiringStore())
     monkeypatch.setattr(readiness, "_expires", 0)
     monkeypatch.setattr(readiness, "_cached", {})
 

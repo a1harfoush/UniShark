@@ -55,7 +55,7 @@ function ReportCard({ report }: { report: (typeof reports)[number] }) {
         <p className="text-xs text-landing-cyan">{report.category}</p>
         <h3 className="mt-1 font-px text-2xl leading-none text-landing-bright">{report.title}</h3>
       </div>
-      <div className="flex-1 border-l border-landing-cyan/30 pl-3" aria-live="polite" aria-atomic="true">
+      <div className="min-h-[5.5rem] flex-1 border-l border-landing-cyan/30 pl-3" aria-live="polite" aria-atomic="true">
         <p className="text-xs text-landing-green">{`0${beat + 1} ${beats[beat]}`}</p>
         <p className="mt-2 text-sm leading-relaxed text-landing-soft">{report.replay[beat]}</p>
       </div>

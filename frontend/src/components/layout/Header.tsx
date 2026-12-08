@@ -85,7 +85,7 @@ export default function Header() {
           aria-label={isMobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
           aria-expanded={isMobileMenuOpen}
           aria-controls="mobile-navigation"
-          className="lg:hidden text-text-primary hover:text-accent-primary transition-colors duration-300"
+          className="lg:hidden min-h-11 min-w-11 flex items-center justify-center text-text-primary hover:text-accent-primary transition-colors duration-300"
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
         >
           <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">

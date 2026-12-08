@@ -9,6 +9,8 @@ from notifications.personality import apply_markdown_v2_personality
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 _MARKDOWN_V2 = re.compile(r"([\\_*\[\]()~\x60>#+\-=|{}.!])")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def escape_markdown_v2(value) -> str:

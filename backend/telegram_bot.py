@@ -145,7 +145,21 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_html(message, reply_markup=InlineKeyboardMarkup(keyboard), disable_web_page_preview=True)
 
 
+def _is_private_owner_chat(update: Update) -> bool:
+    chat = update.effective_chat
+    user = update.effective_user
+    return bool(
+        chat is not None
+        and user is not None
+        and getattr(chat, "type", None) == "private"
+        and str(chat.id) == str(user.id)
+    )
+
+
 async def absence(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _is_private_owner_chat(update):
+        await _reply(update, "Account commands are only available in a private chat with UniShark Bot.")
+        return
     user, personality, latest = await asyncio.to_thread(_linked_context, update.effective_chat.id)
     if not user:
         await _reply(update, "This chat is not linked yet. Use /start, copy your Chat ID, and paste it in UniShark settings.")
@@ -174,6 +188,9 @@ async def absence(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def _send_tasks(update: Update, task_type: str | None, title: str) -> None:
+    if not _is_private_owner_chat(update):
+        await _reply(update, "Account commands are only available in a private chat with UniShark Bot.")
+        return
     user, personality, latest = await asyncio.to_thread(_linked_context, update.effective_chat.id)
     if not user:
         await _reply(update, "This chat is not linked yet. Use /start, copy your Chat ID, and paste it in UniShark settings.")
@@ -207,7 +224,11 @@ async def upcoming(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def hunt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    user, personality, latest_before = await asyncio.to_thread(_linked_context, update.effective_chat.id)
+    if not _is_private_owner_chat(update):
+        await _reply(update, "Account commands are only available in a private chat with UniShark Bot.")
+        return
+    chat_id = update.effective_chat.id
+    user, personality, latest_before = await asyncio.to_thread(_linked_context, chat_id)
     if not user:
         await _reply(update, "This chat is not linked yet. Use /start, copy your Chat ID, and paste it in UniShark settings.")
         return
@@ -222,6 +243,10 @@ async def hunt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             status = await asyncio.to_thread(lambda: result.status)
             if status == "SUCCESS":
                 outcome = await asyncio.to_thread(lambda: result.result)
+                # Re-verify chat binding before sending delayed account findings
+                current_user = await asyncio.to_thread(_get_user_by_chat_id, chat_id)
+                if not current_user or current_user.get("user_id") != user["user_id"]:
+                    return
                 if isinstance(outcome, dict) and outcome.get("status") == "SUSPENDED":
                     await _reply(update, "Scraping is suspended. Check your settings and reset suspension in the dashboard.", personality)
                     return
@@ -246,15 +271,10 @@ async def hunt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    message_text = update.message.text or ""
+    if not _is_private_owner_chat(update):
+        return
     personality = await asyncio.to_thread(_personality_for, update.effective_chat.id)
-
-    if "كسمك" in message_text:
-        await update.message.reply_text("الله يسامحك")
-    elif "حرفوش" in message_text:
-        await update.message.reply_text("حرفوش عمك")
-    else:
-        await _reply(update, "Use /upcoming, /assignments, /quizzes, /absence, or /hunt.", personality)
+    await _reply(update, "Use /upcoming, /assignments, /quizzes, /absence, or /hunt.", personality)
 
 
 def main() -> None:

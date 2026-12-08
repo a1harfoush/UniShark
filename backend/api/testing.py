@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
@@ -38,7 +38,13 @@ def get_automation_status(
         "user_id", user_id
     ).order("scraped_at", desc=True).limit(1).execute().data if creds else []
     last_scrape = scrapes[0] if scrapes else None
-    due = datetime.fromisoformat(last_scrape["scraped_at"]) + timedelta(hours=interval) if active and last_scrape else None
+    due = None
+    if active and last_scrape and last_scrape.get("scraped_at"):
+        raw_scraped = str(last_scrape["scraped_at"]).replace("Z", "+00:00")
+        parsed_scraped = datetime.fromisoformat(raw_scraped)
+        if parsed_scraped.tzinfo is None:
+            parsed_scraped = parsed_scraped.replace(tzinfo=timezone.utc)
+        due = parsed_scraped.astimezone(timezone.utc) + timedelta(hours=interval)
     return {
         "user_id": user_id, "automation_active": active, "check_interval_hours": interval,
         "last_scrape": last_scrape, "next_scrape_due": due.isoformat() if due else None,

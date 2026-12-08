@@ -1,7 +1,7 @@
 # /backend/notifications/unified_notifier.py
 import logging
 from typing import Dict, List, Optional, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from html import escape
 from cryptography.fernet import InvalidToken
 from postgrest.exceptions import APIError
@@ -504,7 +504,10 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         """Send deadline reminder notification across all enabled platforms"""
         task_name = task.get('name', 'Untitled Task')
         course_name = task.get('course', 'Unknown Course')
-        deadline_formatted = deadline.strftime('%b %d, %Y at %I:%M %p UTC')
+        if deadline.tzinfo is not None:
+            deadline_formatted = deadline.astimezone(timezone.utc).strftime('%b %d, %Y at %I:%M %p UTC')
+        else:
+            deadline_formatted = deadline.strftime('%b %d, %Y at %I:%M %p UTC')
         
         # Discord notification
         discord_embeds = [{
@@ -583,7 +586,7 @@ Don't let this slip by\\! Stay sharp 🦈"""
             "color": error_info['color'],
             "fields": [
                 {"name": "Error Type", "value": error_info['type_name'], "inline": True},
-                {"name": "Time", "value": datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC'), "inline": True},
+                {"name": "Time", "value": datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'), "inline": True},
             ]
         }]
         

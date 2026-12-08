@@ -65,7 +65,6 @@ export function useSettings() {
       return response.json();
     },
     onSuccess: () => {
-      toast.success("Settings saved successfully!");
       void queryClient.invalidateQueries({ queryKey: ["settings", userId] });
       void queryClient.invalidateQueries({ queryKey: ["dashboardData", userId] });
     },

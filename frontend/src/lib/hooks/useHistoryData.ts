@@ -27,6 +27,7 @@ export interface OverallStats {
     total_courses: number;
     total_quizzes: number;
     total_assignments: number;
+    total_scrapes?: number;
 }
 
 // Hook to fetch the list of all history items

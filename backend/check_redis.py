@@ -4,7 +4,8 @@ Redis connection test script for Heroku deployment
 """
 import os
 import redis
-from datetime import datetime
+from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 def test_redis_connection():
     """Test Redis connection and basic operations"""
@@ -16,8 +17,9 @@ def test_redis_connection():
         print("❌ CELERY_BROKER_URL environment variable not found")
         return False
     
+    parsed = urlparse(redis_url)
     print(f"🔗 Testing Redis connection...")
-    print(f"📍 Redis URL: {redis_url[:50]}...")
+    print(f"📍 Redis Target: {parsed.scheme}://{parsed.hostname}:{parsed.port}")
     
     try:
         # Create Redis connection

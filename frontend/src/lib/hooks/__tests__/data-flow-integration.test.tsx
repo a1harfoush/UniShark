@@ -15,7 +15,10 @@ import { useDashboardData } from '../useDashboardData';
 import { DashboardProvider } from '@/lib/context/DashboardContext';
 
 // Mock external dependencies
-jest.mock('@clerk/nextjs');
+jest.mock('@clerk/nextjs', () => ({
+  useAuth: jest.fn(),
+  useUser: jest.fn(),
+}));
 jest.mock('react-hot-toast', () => ({
   error: jest.fn(),
   success: jest.fn()

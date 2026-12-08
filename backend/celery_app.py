@@ -9,6 +9,8 @@ import ssl
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 load_dotenv()
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 @worker_ready.connect
 def configure_worker_logging(sender=None, **kwargs):

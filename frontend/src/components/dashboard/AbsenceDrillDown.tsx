@@ -16,9 +16,13 @@ export default function AbsenceDrillDown() {
     return [];
   }, [allHistoryData]);
 
-  const { courseAbsences, maxPerCourseAbsences, skipsRemaining, status: statusLevel } = useMemo(
-    () => getAbsenceRisk(allAbsences), [allAbsences]
-  );
+  const { courseAbsences, maxPerCourseAbsences, skipsRemaining, status: statusLevel } = useMemo(() => {
+    const risk = getAbsenceRisk(allAbsences);
+    return {
+      ...risk,
+      courseAbsences: [...risk.courseAbsences].sort((a, b) => b.absences - a.absences),
+    };
+  }, [allAbsences]);
 
   return (
     <div className="min-h-screen grid-background relative">
@@ -147,7 +151,7 @@ export default function AbsenceDrillDown() {
                   {maxPerCourseAbsences}
                 </div>
                 <div className="font-mono text-xs text-text-secondary mt-1">
-                  TOTAL
+                  PEAK COURSE
                 </div>
               </div>
               <div>

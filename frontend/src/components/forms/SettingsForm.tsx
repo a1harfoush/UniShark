@@ -238,7 +238,7 @@ export default function SettingsForm() {
                 notify_via_email: settings.notify_via_email || false,
                 notify_via_telegram: settings.notify_via_telegram || false,
                 telegram_chat_id: settings.telegram_chat_id || "",
-                deadline_reminder_hours: settings.deadline_reminder_hours || 24,
+                deadline_reminder_hours: settings.deadline_reminder_hours ?? 24,
                 deadline_notifications: settings.deadline_notifications || false,
                 check_interval_hours: settings.check_interval_hours ?? 4,
                 notification_personality: settings.notification_personality || "default",
@@ -254,9 +254,14 @@ export default function SettingsForm() {
     );
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const { id, value } = e.target;
+        const { id, value, type } = e.target;
         setInlineError("");
-        setFormData((prev) => ({ ...prev, [id]: e.target.type === "number" ? e.target.valueAsNumber : value }));
+        if (type === "number") {
+            const parsed = value === "" ? undefined : Number(value);
+            setFormData((prev) => ({ ...prev, [id]: Number.isFinite(parsed) ? parsed : undefined }));
+            return;
+        }
+        setFormData((prev) => ({ ...prev, [id]: value }));
     };
 
     const clearSecret = (field: "dulms_password" | "fcb_api_key" | "nopecha_api_key" | "discord_webhook") => {
@@ -286,7 +291,7 @@ export default function SettingsForm() {
         setInlineError("");
 
         const webhook = formData.discord_webhook?.trim() ?? "";
-        if (webhook && webhook !== SECRET_MASK && !/^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) {
+        if (webhook && webhook !== SECRET_MASK && !/^https:\/\/(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) {
             setInlineError("Enter a Discord webhook URL starting with https://discord.com/api/webhooks/.");
             return;
         }
@@ -297,20 +302,33 @@ export default function SettingsForm() {
             return;
         }
 
-        const payload = { ...formData, discord_webhook: webhook, notification_personality: personality };
+        const reminderHours = formData.deadline_reminder_hours ?? 24;
+        if (!Number.isInteger(reminderHours) || reminderHours < 0 || reminderHours > 168) {
+            setInlineError("Deadline reminder hours must be between 0 and 168.");
+            return;
+        }
+
+        const payload = {
+            ...formData,
+            discord_webhook: webhook,
+            check_interval_hours: interval,
+            deadline_reminder_hours: reminderHours,
+            notification_personality: personality,
+        };
         try {
             setSaveStage("Saving configuration...");
             await updateSettingsAsync(payload);
 
             if (!payload.dulms_password || !payload.dulms_username) {
+                toast.success("Settings saved successfully!");
                 setSaveStage("");
                 return;
             }
 
-            setSaveStage("Verifying DULMS login...");
+            setSaveStage("Queueing first hunt...");
             const { task_id } = await runValidatedFirstHunt();
 
-            toast.success("Credentials verified. First hunt launched.");
+            toast.success("Settings saved. First hunt queued.");
             setSaveStage("Launching dashboard...");
             router.push(`/dashboard?hunt=started${task_id ? `&taskId=${encodeURIComponent(task_id)}` : ""}`);
         } catch (error) {
@@ -500,7 +518,7 @@ export default function SettingsForm() {
                                     id="deadline_reminder_hours"
                                     label="Hours Before Deadline"
                                     type="number"
-                                    value={formData.deadline_reminder_hours || 24}
+                                    value={formData.deadline_reminder_hours ?? ""}
                                     onChange={handleInputChange}
                                     placeholder="24"
                                 />
@@ -543,10 +561,10 @@ export default function SettingsForm() {
                     </div>
                 </SettingCard>
 
-                <div className="sticky bottom-3 z-20 rounded border border-accent-primary/15 bg-background-secondary/90 p-3 backdrop-blur">
+                <div className="sticky bottom-3 z-20 rounded border border-accent-primary/15 bg-background-secondary/90 p-3 pr-16 backdrop-blur">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="font-body text-xs text-text-secondary">
-                            {saveStage || "Saving verifies login, launches the first hunt, then opens the dashboard."}
+                            {saveStage || "Saving encrypts credentials, queues your first hunt, then opens the dashboard."}
                         </div>
                         <Button type="submit" disabled={isUpdating || Boolean(saveStage)} className="px-6 py-3 font-heading">
                             {saveStage ? "> WORKING..." : "> SAVE_AND_HUNT"}
