@@ -22,12 +22,22 @@ import logging
 import json
 from datetime import datetime, timedelta
 import traceback
+import threading
+from celery.exceptions import SoftTimeLimitExceeded
+from core.validators import is_discord_webhook_url
 import nopecha
 from scraper.gradebook_scraper import GRADEBOOK_URL, scrape_gradebook
 
 class CaptchaApiKeysRequiredError(Exception):
     """Custom exception for when CAPTCHA is present but no valid API keys are provided"""
     pass
+
+
+class WrongCredentialsError(Exception):
+    """DULMS explicitly rejected the supplied credentials."""
+
+
+_nopecha_lock = threading.Lock()
 
 
 # --- Constants ---
@@ -79,7 +89,10 @@ def initialize_driver(headless=True):
     options.page_load_strategy = 'normal'
     
     try:
-        service = Service()
+        if binary := os.getenv("CHROME_BIN"):
+            options.binary_location = binary
+        driver_path = os.getenv("CHROMEDRIVER_PATH")
+        service = Service(executable_path=driver_path) if driver_path else Service()
         driver = webdriver.Chrome(service=service, options=options)
         logging.info("Driver initialized successfully.")
         return driver
@@ -192,13 +205,17 @@ def validate_captcha_services(fcb_api_key, nopecha_api_key):
     
     # Test NopeCHA key validity
     try:
-        nopecha.key = nopecha_api_key
-        # Simple balance check to validate key
-        test_response = nopecha.Recognition.balance()
-        logger.info(f"NopeCHA balance check successful: {test_response}")
+        with _nopecha_lock:
+            previous_key = nopecha.key
+            try:
+                nopecha.key = nopecha_api_key
+                nopecha.Recognition.balance()
+            finally:
+                nopecha.key = previous_key
+        logger.info("NopeCHA balance check successful")
         return True  # If NopeCHA is valid, we can proceed
     except Exception as e:
-        logger.error(f"NopeCHA API key validation failed: {e}")
+        logger.error("NopeCHA API key validation failed")
         return fcb_valid # Return True only if FCB is valid
 def validate_fcb_key(api_key):
     """Validate FreeCaptchaBypass API key"""
@@ -272,7 +289,7 @@ def _solve_with_freecaptcha(api_key, image_base64, retries):
                             solution = result_data.get("solution", {}).get("text")
                             if solution:
                                 total_time = time.time() - start_time
-                                logger.info(f"FCB solved successfully: '{solution}' (took {total_time:.1f}s)")
+                                logger.info(f"FCB solved successfully (took {total_time:.1f}s)")
                                 return solution
                         elif result_data.get("status") == "processing":
                             continue
@@ -290,7 +307,7 @@ def _solve_with_freecaptcha(api_key, image_base64, retries):
                 raise TimeoutException(f"FCB CAPTCHA solution timed out after {total_time:.1f}s of polling")
             else:
                 error_desc = task_result.get('errorDescription', 'Unknown error')
-                logger.error(f"FCB API Error: {error_desc}")
+                logger.warning("FCB API returned an error")
                 raise Exception(f"FCB API Error: {error_desc}")
                 
         except requests.exceptions.Timeout as e:
@@ -326,7 +343,7 @@ def solve_captcha(fcb_api_key, nopecha_api_key, image_base64):
             logger.info("Attempting FCB with 45-second timeout...")
             result = _solve_with_freecaptcha(fcb_api_key, image_base64, 1)  # Only 1 retry for speed
             total_time = time.time() - start_time
-            logger.info(f"FCB solved in {total_time:.1f}s: '{result}'")
+            logger.info(f"FCB solved in {total_time:.1f}s")
             return result
         except Exception as fcb_error:
             elapsed = time.time() - start_time
@@ -344,22 +361,22 @@ def solve_captcha(fcb_api_key, nopecha_api_key, image_base64):
 
     try:
         logger.info("Attempting NopeCHA (fast mode)...")
-        nopecha.key = nopecha_api_key
-        
         # Fast NopeCHA with timeout protection
         for attempt in range(2):  # Only 2 attempts
             try:
                 # Use threading timeout for cross-platform compatibility
-                import threading
                 import queue
                 
                 def nopecha_solve():
-                    try:
-                        response = nopecha.Recognition.solve(type='textcaptcha', image_data=[image_base64])
-                        return response['data'][0]
-                    except Exception as e:
-                        raise e
-                
+                    with _nopecha_lock:
+                        previous_key = nopecha.key
+                        try:
+                            nopecha.key = nopecha_api_key
+                            response = nopecha.Recognition.solve(type='textcaptcha', image_data=[image_base64])
+                            return response['data'][0]
+                        finally:
+                            nopecha.key = previous_key
+
                 # Create a queue to get the result
                 result_queue = queue.Queue()
                 exception_queue = queue.Queue()
@@ -394,20 +411,20 @@ def solve_captcha(fcb_api_key, nopecha_api_key, image_base64):
                 if not result_queue.empty():
                     solution = result_queue.get()
                     total_time = time.time() - start_time
-                    logger.info(f"NopeCHA solved in {total_time:.1f}s: '{solution}'")
+                    logger.info(f"NopeCHA solved in {total_time:.1f}s")
                     return solution
                 else:
                     raise Exception("NopeCHA returned no result")
                     
             except Exception as e:
-                logger.warning(f"NopeCHA attempt {attempt + 1} failed: {e}")
+                logger.warning(f"NopeCHA attempt {attempt + 1} failed")
                 if attempt == 1:  # Last attempt
                     raise
                 time.sleep(1)
 
     except Exception as nopecha_error:
         total_time = time.time() - start_time
-        logger.error(f"Both CAPTCHA services failed after {total_time:.1f}s: {nopecha_error}")
+        logger.error(f"Both CAPTCHA services failed after {total_time:.1f}s")
         raise Exception("Both CAPTCHA services failed.") from nopecha_error
 
 def handle_captcha_conditionally(driver, fcb_api_key, nopecha_api_key):
@@ -552,7 +569,7 @@ def get_captcha_image_base64(driver):
 
 # --- Login & Navigation ---
 def login(driver, username, password, fcb_api_key, nopecha_api_key):
-    logging.info(f"Attempting login for user: {username}")
+    logging.info("Attempting DULMS login")
     for attempt in range(MAX_LOGIN_RETRIES):
         logging.info(f"Login attempt {attempt + 1}/{MAX_LOGIN_RETRIES}...")
         try:
@@ -566,13 +583,13 @@ def login(driver, username, password, fcb_api_key, nopecha_api_key):
                 # Debug: Log current page info
                 current_url = driver.current_url
                 page_title = driver.title
-                logging.error(f"Login page failed to load. URL: {current_url}, Title: {page_title}")
+                logging.error("Login page failed to load")
                 
                 # Check if we're on a different page
                 if "delta" in page_title.lower() or "portal" in page_title.lower():
                     logging.error("Detected DELTA-PORTAL page instead of login page")
                 
-                raise Exception(f"Login page did not load correctly. Current page: {page_title}")
+                raise RuntimeError("Login page did not load correctly")
             
             logging.info("✅ Username field found successfully")
             
@@ -598,7 +615,7 @@ def login(driver, username, password, fcb_api_key, nopecha_api_key):
                 password_field.clear()
                 password_field.send_keys(password)
             except Exception as e:
-                logging.warning(f"Error filling login fields: {e}")
+                logging.warning("Could not fill DULMS credentials using form controls")
                 # Try JavaScript approach
                 driver.execute_script("arguments[0].value = arguments[1];", username_field, username)
                 driver.execute_script("arguments[0].value = arguments[1];", password_field, password)
@@ -695,53 +712,34 @@ def login(driver, username, password, fcb_api_key, nopecha_api_key):
                 # Check if we're still on login page or got an error
                 current_url = driver.current_url
                 if "Login.aspx" in current_url:
-                    # Check for error messages in the error div
                     try:
-                        error_div = driver.find_element(By.CSS_SELECTOR, ".error")
-                        error_text = error_div.text.strip()
-                        if error_text:
-                            logging.error(f"Login error detected: {error_text}")
-                            raise Exception(f"Login error: {error_text}")
-                    except:
-                        pass
-                    
-                    # Check page source for error indicators
-                    page_source = driver.page_source.lower()
-                    if "invalid" in page_source or "incorrect" in page_source or "wrong" in page_source:
-                        raise Exception("Invalid credentials detected")
-                    elif "captcha" in page_source and "wrong" in page_source:
-                        raise Exception("Wrong CAPTCHA detected")
-                    else:
-                        logging.error(f"Login timeout - still on login page. URL: {current_url}")
-                        raise Exception("Login form submission timeout - page did not redirect")
-                else:
-                    raise Exception(f"Unexpected page after login: {current_url}")
+                        error_text = driver.find_element(By.CSS_SELECTOR, ".error").text
+                    except NoSuchElementException:
+                        error_text = ""
+                    page_source = driver.page_source
+                    error_type = detect_error_type(error_text, page_source)
+                    if error_type == ErrorType.WRONG_CREDENTIALS:
+                        raise WrongCredentialsError("DULMS rejected the supplied credentials.")
+                    if error_type == ErrorType.WRONG_CAPTCHA:
+                        raise RuntimeError("Wrong CAPTCHA detected")
+                    raise TimeoutException("Login form submission timed out")
+                raise RuntimeError("Unexpected page after login")
 
-        except Exception as e:
-            logging.error(f"Login attempt {attempt + 1} failed: {e}", exc_info=True)
-            
-            # Take screenshot for debugging
-            try:
-                driver.save_screenshot(f"login_error_attempt_{attempt+1}.png")
-            except:
-                pass
-            
-            # Check for specific error conditions
-            try:
-                page_source = driver.page_source.lower()
-                if "invalid" in page_source or "incorrect" in page_source or "wrong" in page_source:
-                    raise Exception("Invalid credentials provided by user.")
-            except:
-                pass
-            
+        except (WrongCredentialsError, CaptchaApiKeysRequiredError, SoftTimeLimitExceeded):
+            raise
+        except Exception as exc:
+            logging.warning("DULMS login attempt %d failed (%s)", attempt + 1, type(exc).__name__)
+            if os.getenv("ENVIRONMENT") != "production":
+                try:
+                    driver.save_screenshot(f"login_error_attempt_{attempt + 1}.png")
+                except Exception:
+                    pass
             if attempt >= MAX_LOGIN_RETRIES - 1:
-                logging.error("Maximum login attempts reached. Aborting.", exc_info=True)
-                raise Exception("Maximum login attempts reached.")
-            
-            # Wait before retry
+                raise
             time.sleep(5)
-    
-    raise Exception("All login attempts failed.")
+
+    raise RuntimeError("All login attempts failed.")
+
 
 def navigate_to_page(driver, url, wait_element_selector):
     logging.info(f"Navigating to: {url}")
@@ -821,13 +819,14 @@ def navigate_to_page(driver, url, wait_element_selector):
                 logging.error(f"All navigation attempts failed due to errors")
                 break
     
-    # Take screenshot for debugging
-    try:
-        screenshot_name = f"nav_failed_{url.split('/')[-1]}_{int(time.time())}.png"
-        driver.save_screenshot(screenshot_name)
-        logging.info(f"Screenshot saved: {screenshot_name}")
-    except Exception as screenshot_error:
-        logging.warning(f"Could not save screenshot: {screenshot_error}")
+    if os.getenv("ENVIRONMENT") != "production":
+        # Take screenshot for debugging
+        try:
+            screenshot_name = f"nav_failed_{url.split('/')[-1]}_{int(time.time())}.png"
+            driver.save_screenshot(screenshot_name)
+            logging.info(f"Screenshot saved: {screenshot_name}")
+        except Exception as screenshot_error:
+            logging.warning(f"Could not save screenshot: {screenshot_error}")
     
     return False
 
@@ -1229,7 +1228,7 @@ def scrape_course_registration_data(driver):
 
 # --- Main Execution Logic ---
 def run_scrape_for_user(username: str, password: str, fcb_api_key: str, nopecha_api_key: str):
-    logger.info(f"--- Starting scrape for user {username} ---")
+    logger.info("Starting scrape")
     driver = None
     scraped_data = {
         "quizzes": {},
@@ -1289,7 +1288,7 @@ def run_scrape_for_user(username: str, password: str, fcb_api_key: str, nopecha_
                     scraped_data[key] = {"error": f"Failed to load {key} page"}
                     
             except Exception as e:
-                logger.error(f"Error scraping {key} for user {username}: {e}", exc_info=True)
+                logger.error(f"Error scraping {key} : {e}", exc_info=True)
                 scraped_data[key] = {"error": f"An exception occurred during {key} scraping: {e}"}
                 
                 # Check if it's a session-related error
@@ -1297,11 +1296,11 @@ def run_scrape_for_user(username: str, password: str, fcb_api_key: str, nopecha_
                     logger.error("Session-related error detected, aborting remaining scrapes")
                     break
         
-        logger.info(f"Scrape completed for user {username}")
+        logger.info(f"Scrape completed ")
         return {"status": "success", "data": scraped_data}
 
     except Exception as e:
-        logger.critical(f"A critical error occurred during main execution for user {username}: {e}", exc_info=True)
+        logger.critical(f"A critical error occurred during main execution : {e}", exc_info=True)
         return {"status": "failed", "error": str(e), "trace": traceback.format_exc()}
     finally:
         # Enhanced cleanup
@@ -1323,7 +1322,7 @@ def run_scrape_for_user(username: str, password: str, fcb_api_key: str, nopecha_
             # Force cleanup
             driver = None
             
-        logger.info(f"--- Scraper finished for user {username} ---")
+        logger.info(f"--- Scraper finished  ---")
 # --- Optimized Date Parsing & Alerting Functions ---
 
 def parse_date(date_str):
@@ -1359,19 +1358,19 @@ def parse_date(date_str):
 
 def send_discord_alert(webhook_url, content=None, embeds=None):
     """Send Discord webhook alert with error handling."""
-    if not webhook_url or "discord.com" not in webhook_url: 
+    if not is_discord_webhook_url(webhook_url):
         return
         
     try:
         response = requests.post(
             webhook_url, 
-            json={"content": content, "embeds": embeds or []}, 
-            timeout=15
+            json={"content": content, "embeds": embeds or [], "allowed_mentions": {"parse": []}},
+            timeout=10, allow_redirects=False
         )
         response.raise_for_status()
         logger.info("Discord alert sent successfully.")
     except requests.exceptions.RequestException as e:
-        logger.error(f"Failed to send Discord alert: {e}")
+        logger.warning("Discord alert request failed")
 
 def send_deadline_alerts(data, webhook_url, deadline_threshold_days=7):
     """Send alerts for upcoming deadlines with optimized logic."""

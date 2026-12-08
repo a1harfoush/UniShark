@@ -8,7 +8,8 @@ def extract_gradebook_grades(scraped_data: Dict[str, Any]) -> List[Dict[str, str
 
     grade_items: List[Dict[str, str]] = []
 
-    for course in courses:
+    seen = set()
+    for course in courses or []:
         if not isinstance(course, dict):
             continue
 
@@ -30,19 +31,21 @@ def extract_gradebook_grades(scraped_data: Dict[str, Any]) -> List[Dict[str, str
                 f"{student_grade}/{max_grade}" if max_grade else student_grade
             )
 
-            grade_items.append(
-                {
-                    "course": course_name,
-                    "name": str(activity.get("name", "")).strip(),
-                    "type": str(activity.get("type", "")).strip() or "Gradebook",
-                    "grade": display_grade,
-                    "student_grade": student_grade,
-                    "max_grade": max_grade,
-                    "percent": str(activity.get("percent", "")).strip(),
-                    "status": str(activity.get("status", "")).strip(),
-                    "attempts": str(activity.get("attempts", "")).strip(),
-                }
-            )
+            grade_item = {
+                "course": course_name,
+                "name": str(activity.get("name", "")).strip(),
+                "type": str(activity.get("type", "")).strip() or "Gradebook",
+                "grade": display_grade,
+                "student_grade": student_grade,
+                "max_grade": max_grade,
+                "percent": str(activity.get("percent", "")).strip(),
+                "status": str(activity.get("status", "")).strip(),
+                "attempts": str(activity.get("attempts", "")).strip(),
+            }
+            key = build_grade_item_key(grade_item, include_value=True)
+            if key not in seen:
+                seen.add(key)
+                grade_items.append(grade_item)
 
     return grade_items
 
@@ -62,7 +65,7 @@ def extract_additional_gradebook_grades(scraped_data: Dict[str, Any]) -> List[Di
             "quiz",
             str(quiz.get("name", "")).strip().lower(),
         )
-        for quiz in scraped_data.get("quizzes", {}).get("quizzes_with_results", [])
+        for quiz in (scraped_data.get("quizzes") or {}).get("quizzes_with_results") or []
         if isinstance(quiz, dict)
     }
 

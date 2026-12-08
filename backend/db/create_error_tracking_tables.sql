@@ -1,5 +1,4 @@
--- Database schema for error tracking system
--- Run this SQL in your Supabase database
+-- Legacy error tracking schema. Use migrations/001_finalize_schema.sql for production.
 
 -- Create scraping_errors table to track all scraping errors
 CREATE TABLE IF NOT EXISTS scraping_errors (
@@ -10,12 +9,7 @@ CREATE TABLE IF NOT EXISTS scraping_errors (
     additional_details JSONB DEFAULT '{}',
     consecutive_failure_count INTEGER DEFAULT 1,
     should_suspend_scraping BOOLEAN DEFAULT FALSE,
-    occurred_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    
-    -- Indexes for performance
-    INDEX idx_scraping_errors_user_id (user_id),
-    INDEX idx_scraping_errors_occurred_at (occurred_at),
-    INDEX idx_scraping_errors_error_type (error_type)
+    occurred_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- Add new columns to user_credentials table for suspension tracking
@@ -23,6 +17,10 @@ ALTER TABLE user_credentials
 ADD COLUMN IF NOT EXISTS scraping_suspended BOOLEAN DEFAULT FALSE,
 ADD COLUMN IF NOT EXISTS suspension_reason TEXT,
 ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE user_credentials
+ADD COLUMN IF NOT EXISTS notification_personality TEXT DEFAULT 'default'
+CHECK (notification_personality IN ('default', 'aggressive', 'lock-in', 'cute'));
 
 -- Create index for suspension queries
 CREATE INDEX IF NOT EXISTS idx_user_credentials_scraping_suspended 
@@ -39,6 +37,10 @@ SELECT
     ARRAY_AGG(DISTINCT error_type) FILTER (WHERE error_type != 'success') as error_types
 FROM scraping_errors 
 GROUP BY user_id;
+
+CREATE INDEX IF NOT EXISTS idx_scraping_errors_user_id ON scraping_errors (user_id);
+CREATE INDEX IF NOT EXISTS idx_scraping_errors_occurred_at ON scraping_errors (occurred_at);
+CREATE INDEX IF NOT EXISTS idx_scraping_errors_error_type ON scraping_errors (error_type);
 
 -- Create a function to get recent errors for a user
 CREATE OR REPLACE FUNCTION get_user_recent_errors(p_user_id TEXT, p_limit INTEGER DEFAULT 10)
@@ -102,12 +104,7 @@ CREATE TABLE IF NOT EXISTS notification_dedup (
     user_id TEXT NOT NULL,
     notification_type TEXT NOT NULL,
     content_hash TEXT NOT NULL,
-    sent_at BIGINT NOT NULL,
-    
-    -- Indexes for performance
-    INDEX idx_notification_dedup_user_id (user_id),
-    INDEX idx_notification_dedup_sent_at (sent_at),
-    INDEX idx_notification_dedup_notification_id (notification_id)
+    sent_at BIGINT NOT NULL
 );
 
 -- Grant necessary permissions (adjust as needed for your setup)
@@ -115,3 +112,6 @@ CREATE TABLE IF NOT EXISTS notification_dedup (
 -- GRANT USAGE ON SEQUENCE scraping_errors_id_seq TO authenticated;
 -- GRANT SELECT, INSERT, DELETE ON notification_dedup TO authenticated;
 -- GRANT USAGE ON SEQUENCE notification_dedup_id_seq TO authenticated;
+
+CREATE INDEX IF NOT EXISTS idx_notification_dedup_user_id ON notification_dedup (user_id);
+CREATE INDEX IF NOT EXISTS idx_notification_dedup_sent_at ON notification_dedup (sent_at);

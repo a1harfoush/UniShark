@@ -27,7 +27,7 @@ def send_email(recipient_email: str, recipient_name: str, subject: str, html_con
     )
 
     try:
-        api_response = api_instance.send_transac_email(send_smtp_email)
-        logging.info(f"Email sent to {recipient_email}. Response: {api_response}")
+        api_instance.send_transac_email(send_smtp_email)
+        logging.info("Email sent")
     except ApiException as e:
-        logging.error(f"Exception when calling Brevo TransactionalEmailsApi->send_transac_email: {e}")
+        logging.error("Email provider request failed")

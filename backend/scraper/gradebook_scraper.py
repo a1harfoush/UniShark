@@ -30,6 +30,7 @@ def scrape_gradebook(driver):
         "graded_activities": 0,
     }
 
+    seen = set()
     try:
         course_sections = driver.find_elements(
             By.CSS_SELECTOR, "section.panel.panel-default.grp-item"
@@ -109,6 +110,11 @@ def scrape_gradebook(driver):
                             "status": cells[7].text.strip(),
                             "attempts": cells[8].text.strip(),
                         }
+
+                        key = (course_name.casefold(), *(value.casefold() for value in activity.values()))
+                        if key in seen:
+                            continue
+                        seen.add(key)
 
                         if activity["student_grade"] and activity["student_grade"] not in {
                             "--",

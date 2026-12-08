@@ -1,120 +1,104 @@
-# /backend/api/settings.py
-from fastapi import APIRouter, Depends, HTTPException, Header
-from models import UserSettings
-from db.supabase_client import get_supabase_client
-from core.security import encrypt_password, decrypt_password
+import logging
+
+from cryptography.fernet import InvalidToken
+from fastapi import APIRouter, Depends, HTTPException
+from postgrest.exceptions import APIError
 from supabase import Client
-import requests
-from jose import jwt, jwk
-from jose.exceptions import JOSEError
-from typing import Optional
+
+from core.auth import get_current_user_id
+from core.rate_limit import rate_limit
+from core.security import decrypt_password, encrypt_password, encrypt_secret
+from core.task_store import enqueue_scrape
+from core.validators import SECRET_MASK
+from db.supabase_client import get_supabase_client
+from models import UserSettings, UserSettingsResponse
+from notifications.personality import normalize_personality
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
-# --- Clerk JWT Verification ---
-CLERK_JWKS_URL = "https://clerk.unishark.site/.well-known/jwks.json"
-# Cache for the JWKS
-jwks = None
-
-async def get_current_clerk_id(authorization: Optional[str] = Header(None)) -> str:
-    global jwks
-    if authorization is None:
-        raise HTTPException(status_code=401, detail="Authorization header missing")
-
-    # Check if authorization header has the correct format
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid Authorization header format")
-    
-    try:
-        parts = authorization.split(" ")
-        if len(parts) != 2:
-            raise HTTPException(status_code=401, detail="Invalid Authorization header format")
-        token = parts[1]
-        if not token:
-            raise HTTPException(status_code=401, detail="Token is empty")
-    except IndexError:
-        raise HTTPException(status_code=401, detail="Invalid Authorization header format")
-
-    if jwks is None:
-        jwks = requests.get(CLERK_JWKS_URL).json()
-
-    try:
-        header = jwt.get_unverified_header(token)
-        key = [k for k in jwks["keys"] if k["kid"] == header["kid"]][0]
-        
-        claims = jwt.decode(
-            token,
-            key,
-            algorithms=[header["alg"]],
-            # The issuer is your Clerk Frontend API URL
-            issuer="https://clerk.unishark.site",
-        )
-        return claims["sub"]  # "sub" claim is the user_id
-    except (JOSEError, IndexError, KeyError) as e:
-        raise HTTPException(status_code=401, detail=f"Invalid token: {e}")
+_SECRET_COLUMNS = {
+    "dulms_password": "dulms_password_encrypted",
+    "fcb_api_key": "fcb_api_key",
+    "nopecha_api_key": "nopecha_api_key",
+    "discord_webhook": "discord_webhook",
+}
 
 
-@router.get("/settings", response_model=UserSettings)
+@router.get("/settings", response_model=UserSettingsResponse)
 def get_user_settings(
     db: Client = Depends(get_supabase_client),
-    clerk_user_id: str = Depends(get_current_clerk_id)
+    user_id: str = Depends(get_current_user_id),
 ):
-    # 1. Find our internal user ID from the clerk_user_id
-    user_response = db.table('users').select('id').eq('clerk_user_id', clerk_user_id).execute()
-    if not user_response.data:
-        raise HTTPException(status_code=404, detail="User not found")
-    user_id = user_response.data[0]['id']
+    result = db.table("user_credentials").select("*").eq("user_id", user_id).limit(1).execute()
+    if not result.data:
+        return UserSettingsResponse()
 
-    # 2. Fetch credentials using the internal user_id
-    creds_response = db.table('user_credentials').select('*').eq('user_id', user_id).execute()
-    if not creds_response.data:
-        return UserSettings() # Return empty settings if none exist
+    credentials = result.data[0]
+    fields = {
+        key: credentials[key] for key in UserSettings.model_fields
+        if key in credentials and key not in _SECRET_COLUMNS
+    }
+    fields["notification_personality"] = normalize_personality(credentials.get("notification_personality"))
+    for key in ("check_interval_hours", "deadline_reminder_hours"):
+        if fields.get(key) is None:
+            fields.pop(key, None)
+    for field, column in _SECRET_COLUMNS.items():
+        fields[f"has_{field}"] = bool(credentials.get(column))
+        fields[field] = SECRET_MASK if credentials.get(column) else ""
+    return UserSettingsResponse(**fields)
 
-    creds = creds_response.data[0]
-    return UserSettings(
-        dulms_username=creds.get('dulms_username'),
-        # Decrypt password before sending back (or just send back placeholder)
-        dulms_password="********" if creds.get('dulms_password_encrypted') else "",
-        fcb_api_key=creds.get('fcb_api_key'),
-        nopecha_api_key=creds.get('nopecha_api_key'),
-        discord_webhook=creds.get('discord_webhook'),
-        is_automation_active=creds.get('is_automation_active', False),
-        check_interval_hours=creds.get('check_interval_hours', 4),
-        deadline_reminder_hours=creds.get('deadline_reminder_hours', 24),
-        deadline_notifications=creds.get('deadline_notifications', False),
-        notify_via_telegram=creds.get('notify_via_telegram', False),
-        notify_via_email=creds.get('notify_via_email', False),
-        telegram_chat_id=creds.get('telegram_chat_id'),
-    )
 
-@router.post("/settings")
+@router.post("/settings", dependencies=[Depends(rate_limit("settings", 30))])
 def update_user_settings(
     settings: UserSettings,
     db: Client = Depends(get_supabase_client),
-    clerk_user_id: str = Depends(get_current_clerk_id)
+    user_id: str = Depends(get_current_user_id),
 ):
-    user_response = db.table('users').select('id').eq('clerk_user_id', clerk_user_id).execute()
-    if not user_response.data:
-        raise HTTPException(status_code=404, detail="User not found")
-    user_id = user_response.data[0]['id']
+    update_data = settings.model_dump(exclude_unset=True)
+    for field, column in _SECRET_COLUMNS.items():
+        if field not in update_data:
+            continue
+        value = update_data.pop(field)
+        if value != SECRET_MASK:
+            encrypt = encrypt_password if field == "dulms_password" else encrypt_secret
+            update_data[column] = encrypt(value)
 
-    update_data = settings.dict(exclude_unset=True)
-    
-    # Handle password update with placeholder protection
-    if 'dulms_password' in update_data and update_data['dulms_password']:
-        # Do NOT update if it's just the placeholder - this prevents overwriting real passwords
-        if update_data['dulms_password'] != "********":
-            update_data['dulms_password_encrypted'] = encrypt_password(update_data.pop('dulms_password'))
-        else:
-            # Remove the placeholder from the update data
-            del update_data['dulms_password']
-
-    # Upsert ensures that if a record exists, it's updated; otherwise, it's created.
-    # on_conflict='user_id' tells Supabase to use this column to identify a conflict
-    # for the upsert operation, ensuring we update the existing record for that user.
-    db.table('user_credentials').upsert({
-        "user_id": user_id,
-        **update_data
-    }, on_conflict='user_id').execute()
+    payload = {"user_id": user_id, **update_data}
+    try:
+        db.table("user_credentials").upsert(payload, on_conflict="user_id").execute()
+    except APIError as exc:
+        if (
+            "notification_personality" not in payload or exc.code not in {"PGRST204", "42703"}
+            or "notification_personality" not in (exc.message or "")
+        ):
+            raise
+        logger.warning("Settings saved without notification_personality. Apply backend/db/migrations/001_finalize_schema.sql.")
+        payload.pop("notification_personality")
+        db.table("user_credentials").upsert(payload, on_conflict="user_id").execute()
 
     return {"message": "Settings updated successfully"}
+
+
+@router.post("/settings/validate-and-hunt", dependencies=[Depends(rate_limit("first_hunt", 5))])
+def validate_settings_and_start_hunt(
+    db: Client = Depends(get_supabase_client),
+    user_id: str = Depends(get_current_user_id),
+):
+    result = db.table("user_credentials").select(
+        "dulms_username, dulms_password_encrypted"
+    ).eq("user_id", user_id).limit(1).execute()
+    creds = result.data[0] if result.data else {}
+    if not creds.get("dulms_username") or not creds.get("dulms_password_encrypted"):
+        raise HTTPException(status_code=400, detail="Save your DULMS username and password before starting a hunt.")
+    try:
+        if not decrypt_password(creds["dulms_password_encrypted"]):
+            raise InvalidToken
+    except (InvalidToken, UnicodeError, ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Save your DULMS password again before starting a hunt.") from None
+    try:
+        task_id = enqueue_scrape(user_id)
+    except Exception:
+        logger.error("First hunt enqueue failed")
+        raise HTTPException(status_code=503, detail="Failed to initiate scrape task.") from None
+    return {"status": "queued", "task_id": task_id, "message": "Credentials saved. First hunt queued!"}

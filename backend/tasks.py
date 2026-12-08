@@ -1,29 +1,33 @@
 # /backend/tasks.py
 from celery_app import celery_app
-from scraper.scraper_logic import run_scrape_for_user
 from scraper.enhanced_scraper import run_enhanced_scrape_for_user
-from notifications.unified_notifier import send_unified_notifications
+from notifications.unified_notifier import UnifiedNotifier, send_unified_deadline_reminder
 from db.supabase_client import get_supabase_client
-from core.security import decrypt_password
+from core.security import decrypt_password, decrypt_secret_or_plaintext
+from core.task_store import (
+    claim_execution, enqueue_scrape, record_task_owner, refresh_scrape, release_execution,
+    release_scrape, reserve_scrape,
+)
+from celery.exceptions import Ignore, Retry, SoftTimeLimitExceeded
+from cryptography.fernet import InvalidToken
+from uuid import uuid4
 from utils.date_processor import process_scraped_data_dates, parse_deadline_date
-from utils.error_tracker import ErrorTracker
+from utils.error_tracker import ErrorTracker, ErrorType
 from utils.gradebook import build_grade_item_key, extract_additional_gradebook_grades
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from supabase import Client
 
 import logging
-import traceback
 import gc
 from utils.logging_config import configure_cairo_logging
 from utils.memory_monitor import log_memory_usage
 
-def send_first_scan_notification(scraped_data: dict, user_prefs: dict, user_id: str) -> int:
+def send_first_scan_notification(scraped_data: dict, user_id: str) -> int:
     """
     Send notification for first scan containing ALL found data.
     Returns the count of items found.
     """
     try:
-        from notifications.unified_notifier import UnifiedNotifier
         
         notifier = UnifiedNotifier(user_id)
         notifier.send_first_scrape_confirmation(scraped_data)
@@ -39,14 +43,14 @@ def send_first_scan_notification(scraped_data: dict, user_prefs: dict, user_id: 
             total_items += len(scraped_data['absences'].get('absences', []))
         total_items += len(extract_additional_gradebook_grades(scraped_data))
         
-        logging.info(f"First scan notification sent for user {user_id}. Total items: {total_items}")
+        logging.info("First scrape notification sent. Total items: %d", total_items)
         return total_items
         
     except Exception as e:
-        logging.error(f"Error sending first scan notification for user {user_id}: {e}")
+        logging.error("First scrape notification failed")
         return 0
 
-def compare_and_notify(last_data: dict, new_data: dict, user_prefs: dict, user_id: str) -> int:
+def compare_and_notify(last_data: dict, new_data: dict, user_id: str) -> int:
     """
     Compare previous scrape data with new data and send notifications only for new items.
     Returns the count of new items found.
@@ -129,139 +133,151 @@ def compare_and_notify(last_data: dict, new_data: dict, user_prefs: dict, user_i
         
         # Send notifications only if there are new items
         if new_items_count > 0:
-            from notifications.unified_notifier import UnifiedNotifier
             notifier = UnifiedNotifier(user_id)
             notifier.send_new_items_notification(new_items)
-            logging.info(f"New items notification sent for user {user_id}. New items: {new_items_count}")
+            logging.info("New items notification sent. New items: %d", new_items_count)
         else:
-            logging.info(f"No new items found for user {user_id}. No notification sent.")
+            logging.info("No new scrape items found")
         
         return new_items_count
         
     except Exception as e:
-        logging.error(f"Error comparing and notifying for user {user_id}: {e}")
+        logging.error("Could not compare scrape results or send notifications")
         return 0
 
 # Configure Cairo timezone for logging
 configure_cairo_logging()
 
-@celery_app.task(bind=True, autoretry_for=(Exception,), retry_kwargs={'max_retries': 2, 'countdown': 60})
-def execute_scrape_task(self, user_id: str, queue_type: str = 'manual'):
-    """
-    (REVISED) Celery task to perform a scrape for a user.
-    - Updates task state for real-time progress.
-    - Returns a structured dictionary.
-    """
-    logging.info(f"Executing scrape task for user_id: {user_id}")
-    log_memory_usage("task start")
-    db = get_supabase_client()
-    
-    def update_state(state, meta):
-        self.update_state(state=state, meta=meta)
-        logging.info(f"Task {self.request.id} state updated to {state}: {meta}")
+class PermanentScrapeError(Exception):
+    pass
+
+
+class TransientScrapeError(Exception):
+    pass
+
+
+_TRANSIENT_ERRORS = {
+    ErrorType.WRONG_CAPTCHA, ErrorType.CAPTCHA_SERVICE_ERROR, ErrorType.NETWORK_TIMEOUT,
+    ErrorType.CONNECTION_FAILED, ErrorType.PAGE_LOAD_FAILED, ErrorType.BROWSER_CRASHED,
+    ErrorType.DRIVER_ERROR, ErrorType.SESSION_EXPIRED, ErrorType.DULMS_MAINTENANCE,
+    ErrorType.DULMS_OVERLOADED,
+}
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60)
+def execute_scrape_task(self, user_id: str, queue_type: str = "manual"):
+    task_id = self.request.id or str(uuid4())
+    execution_id = str(uuid4())
+    if not claim_execution(user_id, execution_id):
+        # Ignore a concurrent delivery without overwriting the active task's state.
+        raise Ignore()
+
+    owns_reservation = False
+    keep_reservation = False
+    credentials_found = False
+    error_type = ErrorType.SCRAPING_FAILED
+
+    def update_state(status: str, percentage: int):
+        self.update_state(state="PROGRESS", meta={"status": status, "percentage": percentage})
 
     try:
-        update_state('PROGRESS', {'status': 'Initializing secure connection', 'percentage': 5})
-        
-        update_state('PROGRESS', {'status': 'Fetching agent credentials', 'percentage': 10})
-        try:
-            creds_response = db.table('user_credentials').select('*').eq('user_id', user_id).single().execute()
-            if not creds_response.data:
-                raise ValueError(f"No credentials found for user_id: {user_id}")
-            creds = creds_response.data
-        except Exception as e:
-            raise ValueError(f"No credentials found for user_id: {user_id}. Error: {e}")
+        active_id = reserve_scrape(user_id, task_id)
+        if active_id != task_id or not refresh_scrape(user_id, task_id):
+            return {"status": "ACTIVE", "task_id": active_id}
+        owns_reservation = True
+        record_task_owner(task_id, user_id)
+        log_memory_usage("task start")
 
-        update_state('PROGRESS', {'status': 'Decrypting access keys', 'percentage': 15})
-        password = decrypt_password(creds['dulms_password_encrypted'])
-
-        update_state('PROGRESS', {'status': 'Launching stealth browser', 'percentage': 20})
-        
-        # Define progress callback for real-time updates during scraping
-        def progress_callback(status: str, percentage: int):
-            update_state('PROGRESS', {'status': status, 'percentage': percentage})
-        
-        # Use enhanced scraper with error tracking and progress callback
-        scrape_result = run_enhanced_scrape_for_user(
-            user_id=user_id,
-            username=creds['dulms_username'],
-            password=password,
-            fcb_api_key=creds['fcb_api_key'],
-            nopecha_api_key=creds['nopecha_api_key'],
-            progress_callback=progress_callback
-        )
-
-        if scrape_result['status'] == 'failed':
-            raise Exception(scrape_result.get('error', 'Unknown scraper error'))
-        elif scrape_result['status'] == 'suspended':
-            # Handle suspended status - don't retry, just log and return
-            logging.warning(f"Scraping suspended for user {user_id}")
-            return {'status': 'SUSPENDED', 'message': 'Scraping suspended due to consecutive failures', 'user_id': user_id}
-
-        update_state('PROGRESS', {'status': 'Data extraction complete', 'percentage': 90})
-        update_state('PROGRESS', {'status': 'Analyzing collected intelligence', 'percentage': 92})
-        
-        last_scrape_response = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
-        last_data = last_scrape_response.data[0]['scraped_data'] if last_scrape_response.data else {}
-
-        update_state('PROGRESS', {'status': 'Processing date formats', 'percentage': 94})
-        # Process all dates in the scraped data for unified formatting
-        processed_data = process_scraped_data_dates(scrape_result['data'])
-        
-        update_state('PROGRESS', {'status': 'Processing notifications', 'percentage': 96})
-        
-        # 1. Fetch the user's notification preferences
-        prefs_resp = db.table('user_credentials').select('*').eq('user_id', user_id).single().execute()
-        user_prefs = prefs_resp.data
-        
-        # 2. Fetch the MOST RECENT scrape history entry for comparison
-        last_scrape_resp = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
-        
-        if not last_scrape_resp.data:
-            # --- FIRST SCAN LOGIC ---
-            logging.info(f"First successful scan for user {user_id}. Sending all found data.")
-            # Call a function that formats and sends ALL data from scrape_result['data']
-            new_items_count = send_first_scan_notification(processed_data, user_prefs, user_id)
-        else:
-            # --- SUBSEQUENT SCAN LOGIC ---
-            logging.info(f"Comparing new scrape with previous for user {user_id}.")
-            last_data = last_scrape_resp.data[0]['scraped_data']
-            # Call the comparison function that finds only the differences
-            new_items_count = compare_and_notify(last_data, processed_data, user_prefs, user_id)
-
-        update_state('PROGRESS', {'status': 'Securing data transmission', 'percentage': 98})
-        update_state('PROGRESS', {'status': 'Finalizing mission report', 'percentage': 99})
-        
-        db.table('scrape_history').insert({
-            "user_id": user_id,
-            "status": 'success',
-            "new_items_found": new_items_count,
-            "log_message": f"Scrape successful. Found {new_items_count} new items.",
-            "scraped_data": processed_data
-        }).execute()
-
-        update_state('PROGRESS', {'status': 'Mission accomplished', 'percentage': 100})
-
-        logging.info(f"Scrape completed successfully for user {user_id}.")
-        
-        # Force garbage collection to free memory
-        gc.collect()
-        log_memory_usage("task end")
-        
-        return {'status': 'SUCCESS', 'new_items': new_items_count, 'user_id': user_id}
-
-    except Exception as e:
-        # On failure, log the full traceback
-        logging.error(f"Task failed for user {user_id}. Exception: {e}", exc_info=True)
         db = get_supabase_client()
-        db.table('scrape_history').insert({
-            "user_id": user_id,
-            "status": "FAILED",
-            "log_message": str(e),
-            "traceback": traceback.format_exc() # <-- SAVE THE TRACEBACK
+        update_state("Fetching agent credentials", 10)
+        rows = db.table("user_credentials").select("*").eq("user_id", user_id).limit(1).execute().data
+        if not rows:
+            raise PermanentScrapeError("DULMS credentials are missing.")
+        credentials_found = True
+        creds = rows[0]
+        if creds.get("scraping_suspended"):
+            return {"status": "SUSPENDED", "message": "Scraping suspended due to consecutive failures."}
+
+        try:
+            password = decrypt_password(creds.get("dulms_password_encrypted"))
+        except (InvalidToken, UnicodeError, ValueError, TypeError):
+            password = None
+        if not creds.get("dulms_username") or not password:
+            error_type = ErrorType.WRONG_CREDENTIALS
+            raise PermanentScrapeError("Save valid DULMS credentials.")
+
+        try:
+            fcb_key = decrypt_secret_or_plaintext(creds.get("fcb_api_key"))
+            nopecha_key = decrypt_secret_or_plaintext(creds.get("nopecha_api_key"))
+        except (InvalidToken, UnicodeError, ValueError, TypeError):
+            error_type = ErrorType.CAPTCHA_ERROR
+            raise PermanentScrapeError("Save valid CAPTCHA API keys.") from None
+
+        update_state("Launching stealth browser", 20)
+        scrape = run_enhanced_scrape_for_user(
+            user_id=user_id, username=creds["dulms_username"], password=password,
+            fcb_api_key=fcb_key, nopecha_api_key=nopecha_key, progress_callback=update_state,
+        )
+        if scrape["status"] == "suspended":
+            return {"status": "SUSPENDED", "message": "Scraping suspended due to consecutive failures."}
+        if scrape["status"] != "success":
+            error_type = ErrorType(scrape.get("error_type", ErrorType.SCRAPING_FAILED.value))
+            if error_type in _TRANSIENT_ERRORS:
+                raise TransientScrapeError("Temporary scraping failure.")
+            raise PermanentScrapeError("Scrape failed. Check the scraping status for details.")
+
+        update_state("Processing date formats", 94)
+        data = process_scraped_data_dates(scrape["data"])
+        previous = db.table("scrape_history").select("scraped_data").eq("user_id", user_id).eq(
+            "status", "success"
+        ).order("scraped_at", desc=True).limit(1).execute().data
+        update_state("Processing notifications", 96)
+        new_items = (
+            compare_and_notify(previous[0].get("scraped_data") or {}, data, user_id)
+            if previous else send_first_scan_notification(data, user_id)
+        )
+        db.table("scrape_history").insert({
+            "user_id": user_id, "status": "success", "new_items_found": new_items,
+            "log_message": f"Scrape successful. Found {new_items} new items.", "scraped_data": data,
         }).execute()
-        # Re-raise the exception to let Celery know the task failed and should be retried if configured
-        raise
+        ErrorTracker(user_id).log_success()
+        return {"status": "SUCCESS", "new_items": new_items}
+
+    except (TransientScrapeError, SoftTimeLimitExceeded) as exc:
+        if isinstance(exc, SoftTimeLimitExceeded):
+            error_type = ErrorType.NETWORK_TIMEOUT
+        if self.request.retries < self.max_retries and refresh_scrape(user_id, task_id):
+            try:
+                self.retry(exc=TransientScrapeError("Temporary scraping failure."))
+            except Retry:
+                keep_reservation = True
+                raise
+        _record_scrape_failure(user_id, error_type)
+        raise TransientScrapeError("Scrape failed after retries.") from None
+    except Exception:
+        if credentials_found:
+            _record_scrape_failure(user_id, error_type)
+        raise PermanentScrapeError("Scrape failed. Check the scraping status for details.") from None
+    finally:
+        if owns_reservation and not keep_reservation:
+            release_scrape(user_id, task_id)
+        release_execution(user_id, execution_id)
+        gc.collect()
+
+
+def _record_scrape_failure(user_id: str, error_type: ErrorType):
+    try:
+        from scraper.enhanced_scraper import friendly_error_message
+
+        message = friendly_error_message(error_type)
+        suspended = ErrorTracker(user_id).log_error(error_type, message)
+        notifier = UnifiedNotifier(user_id)
+        notifier.send_error_notification(error_type, message)
+        if suspended:
+            notifier.send_suspension_notification()
+    except Exception:
+        logging.error("Could not record or notify about scrape failure")
+
 
 @celery_app.task
 def queue_all_users_scrape():
@@ -279,32 +295,24 @@ def queue_all_users_scrape():
         logging.info("No users with active automation. Scheduler finished.")
         return
 
-    users_to_check = active_users_response.data
-    
-    # 2. For each active user, check if they are due for a scrape
-    for user_prefs in users_to_check:
-        user_id = user_prefs['user_id']
-        interval = user_prefs['check_interval_hours']
-        
-        # Find the timestamp of their last scrape (success or fail)
-        last_scrape_response = db.table('scrape_history').select('scraped_at').eq('user_id', user_id).order('scraped_at', desc=True).limit(1).execute()
+    now = datetime.now(timezone.utc)
+    for prefs in active_users_response.data:
+        user_id = prefs["user_id"]
+        cutoff = (now - timedelta(hours=prefs.get("check_interval_hours") or 4)).isoformat()
+        if db.table("scrape_history").select("id").eq("user_id", user_id).gte(
+            "scraped_at", cutoff
+        ).limit(1).execute().data:
+            continue
+        try:
+            recent_failures = db.table("scraping_errors").select("id").eq("user_id", user_id).neq(
+                "error_type", "success"
+            ).neq("error_type", "manual_reset").gte("occurred_at", cutoff).limit(1).execute().data
+        except Exception:
+            logging.warning("Could not check recent failures for a scheduled scrape")
+            continue
+        if not recent_failures:
+            enqueue_scrape(user_id, "background")
 
-        is_due = False
-        if not last_scrape_response.data:
-            # User has never been scraped, so they are due now.
-            is_due = True
-        else:
-            last_scraped_at = datetime.fromisoformat(last_scrape_response.data[0]['scraped_at'])
-            if datetime.now(last_scraped_at.tzinfo) >= last_scraped_at + timedelta(hours=interval):
-                is_due = True
-        
-        if is_due:
-            logging.info(f"User {user_id} is due for a scrape. Queuing background task.")
-            execute_scrape_task.apply_async(args=[user_id, 'background'], queue='background')
-        else:
-            logging.info(f"User {user_id} is not due for a scrape yet. Skipping.")
-from notifications.unified_notifier import send_unified_deadline_reminder
-from datetime import datetime, timedelta, timezone
 
 @celery_app.task
 def check_for_deadline_reminders():
@@ -332,12 +340,12 @@ def check_for_deadline_reminders():
 
         try:
             # 2. Get the user's most recent successful scrape data
-            scrape_resp = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).single().execute()
-            if not scrape_resp.data or not scrape_resp.data.get('scraped_data'):
-                logging.info(f"No successful scrape data found for user {user_id}. Skipping.")
+            scrape_resp = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
+            if not scrape_resp.data or not scrape_resp.data[0].get('scraped_data'):
+                logging.info("No successful scrape data available for deadline reminders")
                 continue
 
-            scraped_data = scrape_resp.data['scraped_data']
+            scraped_data = scrape_resp.data[0]['scraped_data']
             all_tasks = (scraped_data.get('quizzes', {}).get('quizzes_without_results', []) +
                          scraped_data.get('assignments', {}).get('assignments', []))
 
@@ -358,34 +366,28 @@ def check_for_deadline_reminders():
                     # Use a stable, unique identifier for the task, matching the DB schema
                     task_identifier = str(task.get('id', f"{task.get('course', 'N/A')}-{task.get('name', 'N/A')}"))
 
-                    # 5. Check if a reminder has already been sent for this task
-                    reminder_sent_resp = db.table('sent_reminders').select('user_id').eq('user_id', user_id).eq('task_identifier', task_identifier).execute()
-                    if reminder_sent_resp.data:
-                        logging.info(f"Reminder for task {task_identifier} already sent to user {user_id}. Skipping.")
-                        continue
-
-                    # 6. FIRST: Mark the reminder as sent in the database to prevent race conditions
                     try:
-                        db.table('sent_reminders').insert({
+                        claimed = db.table("sent_reminders").upsert({
                             "user_id": user_id,
                             "task_identifier": task_identifier,
-                            "sent_at": now.isoformat()
-                        }).execute()
-                        logging.info(f"Recorded sent reminder for task {task_identifier} for user {user_id}.")
-                    except Exception as e:
-                        logging.error(f"Failed to record sent reminder for task {task_identifier} for user {user_id}: {e}")
-                        continue  # Skip sending if we can't record it
+                            "sent_at": now.isoformat(),
+                        }, on_conflict="user_id,task_identifier", ignore_duplicates=True).execute()
+                    except Exception:
+                        logging.error("Failed to claim a deadline reminder")
+                        continue
+                    if not claimed.data:
+                        continue
 
                     # 7. THEN: Send unified deadline reminder notification
                     try:
                         send_unified_deadline_reminder(user_id, task, deadline, reminder_hours)
-                        logging.info(f"Deadline reminder sent for task {task_identifier} to user {user_id}.")
+                        logging.info("Deadline reminder sent")
                     except Exception as e:
-                        logging.error(f"Failed to send deadline reminder for task {task_identifier} to user {user_id}: {e}")
+                        logging.error("Failed to send deadline reminder")
                         # Note: We don't remove the sent_reminders record here to avoid spam retries
         
         except Exception as e:
-            logging.error(f"An error occurred while processing reminders for user {user_id}: {e}", exc_info=True)
+            logging.error("Deadline reminder processing failed")
             continue # Move to the next user
 
     return "Deadline reminder check completed."

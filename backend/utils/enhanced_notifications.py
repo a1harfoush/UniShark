@@ -10,6 +10,9 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 import json
+from html import escape
+from core.validators import is_discord_webhook_url
+from notifications.providers.telegram_sender import escape_markdown_v2
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +109,7 @@ class UniSharkNotificationService:
     
     def send_discord_notification(self, notification_data: NotificationData) -> bool:
         """Send enhanced Discord notification"""
-        if not self.discord_webhook_url or "discord.com" not in self.discord_webhook_url:
+        if not is_discord_webhook_url(self.discord_webhook_url):
             logger.warning("Discord webhook URL not configured")
             return False
         
@@ -116,24 +119,25 @@ class UniSharkNotificationService:
             payload = {
                 "username": "UniShark Bot",
                 "avatar_url": "https://raw.githubusercontent.com/yourusername/unishark/main/logo/unishark-avatar.png",
-                "embeds": [embed]
+                "embeds": [embed],
+                "allowed_mentions": {"parse": []}
             }
             
             response = requests.post(
                 self.discord_webhook_url,
                 json=payload,
-                timeout=10
+                timeout=10, allow_redirects=False,
             )
             
-            if response.status_code == 204:
-                logger.info(f"Discord notification sent successfully for {notification_data.user_name}")
+            if 200 <= response.status_code < 300:
+                logger.info("Discord notification sent")
                 return True
             else:
                 logger.error(f"Discord notification failed: {response.status_code}")
                 return False
                 
         except Exception as e:
-            logger.error(f"Discord notification error: {str(e)}")
+            logger.warning("Discord notification request failed")
             return False
     
     def send_telegram_notification(self, chat_id: str, notification_data: NotificationData) -> bool:
@@ -147,47 +151,47 @@ class UniSharkNotificationService:
             urgency_emoji = self._get_urgency_emoji(notification_data.urgency)
             
             message = f"🦈 *UniShark Notification*\n\n"
-            message += f"{urgency_emoji} *{notification_data.title}*\n\n"
-            message += f"{notification_data.message}\n\n"
+            message += f"{urgency_emoji} *{escape_markdown_v2(notification_data.title)}*\n\n"
+            message += f"{escape_markdown_v2(notification_data.message)}\n\n"
             
             if notification_data.assignments:
-                message += f"📋 *Assignments ({len(notification_data.assignments)}):*\n"
+                message += f"📋 *Assignments \\({len(notification_data.assignments)}\\):*\n"
                 for assignment in notification_data.assignments[:3]:  # Limit for Telegram
                     deadline = assignment.get('deadline', 'No deadline')
                     if isinstance(deadline, datetime):
                         deadline = deadline.strftime('%Y-%m-%d %H:%M')
                     
                     status_emoji = "⏳" if assignment.get('status') == 'pending' else "✅"
-                    message += f"{status_emoji} *{assignment.get('title', 'Unknown')}*\n"
-                    message += f"   📚 {assignment.get('course', 'Unknown Course')}\n"
-                    message += f"   ⏰ Due: {deadline}\n\n"
+                    message += f"{status_emoji} *{escape_markdown_v2(assignment.get('title', 'Unknown'))}*\n"
+                    message += f"   📚 {escape_markdown_v2(assignment.get('course', 'Unknown Course'))}\n"
+                    message += f"   ⏰ Due: {escape_markdown_v2(deadline)}\n\n"
                 
                 if len(notification_data.assignments) > 3:
-                    message += f"... and {len(notification_data.assignments) - 3} more assignments\n\n"
+                    message += f"\\.\\.\\. and {len(notification_data.assignments) - 3} more assignments\n\n"
             
-            message += f"Priority: {urgency_emoji} {notification_data.urgency.title()}\n"
-            message += f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            message += f"Priority: {urgency_emoji} {escape_markdown_v2(notification_data.urgency.title())}\n"
+            message += f"Time: {escape_markdown_v2(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))}"
             
             url = f"https://api.telegram.org/bot{self.telegram_bot_token}/sendMessage"
             
             payload = {
                 "chat_id": chat_id,
                 "text": message,
-                "parse_mode": "Markdown",
+                "parse_mode": "MarkdownV2",
                 "disable_web_page_preview": True
             }
             
-            response = requests.post(url, json=payload, timeout=10)
+            response = requests.post(url, json=payload, timeout=10, allow_redirects=False)
             
             if response.status_code == 200:
-                logger.info(f"Telegram notification sent successfully to {chat_id}")
+                logger.info("Telegram notification sent")
                 return True
             else:
                 logger.error(f"Telegram notification failed: {response.status_code}")
                 return False
                 
         except Exception as e:
-            logger.error(f"Telegram notification error: {str(e)}")
+            logger.warning("Telegram notification request failed")
             return False
     
     def send_email_notification(self, recipient_email: str, notification_data: NotificationData) -> bool:
@@ -225,13 +229,13 @@ class UniSharkNotificationService:
                 <div class="container">
                     <div class="header">
                         <h1>🦈 UniShark</h1>
-                        <h2>{notification_data.title}</h2>
+                        <h2>{escape(str(notification_data.title))}</h2>
                     </div>
                     <div class="content">
                         <div class="urgency">
-                            Priority: {notification_data.urgency.title()}
+                            Priority: {escape(str(notification_data.urgency.title()))}
                         </div>
-                        <p>{notification_data.message}</p>
+                        <p>{escape(str(notification_data.message))}</p>
             """
             
             if notification_data.assignments:
@@ -244,9 +248,9 @@ class UniSharkNotificationService:
                     status = "Pending" if assignment.get('status') == 'pending' else "Completed"
                     html_content += f"""
                     <div class="assignment">
-                        <h4>{assignment.get('title', 'Unknown Assignment')}</h4>
-                        <p><strong>Course:</strong> {assignment.get('course', 'Unknown Course')}</p>
-                        <p><strong>Deadline:</strong> {deadline}</p>
+                        <h4>{escape(str(assignment.get('title', 'Unknown Assignment')))}</h4>
+                        <p><strong>Course:</strong> {escape(str(assignment.get('course', 'Unknown Course')))}</p>
+                        <p><strong>Deadline:</strong> {escape(str(deadline))}</p>
                         <p><strong>Status:</strong> {status}</p>
                     </div>
                     """
@@ -276,21 +280,21 @@ class UniSharkNotificationService:
                     "email": self.brevo_sender_email
                 },
                 "to": [{"email": recipient_email, "name": notification_data.user_name}],
-                "subject": f"🦈 UniShark: {notification_data.title}",
+                "subject": f"🦈 UniShark: {escape(str(notification_data.title))}",
                 "htmlContent": html_content
             }
             
-            response = requests.post(url, headers=headers, json=payload, timeout=10)
+            response = requests.post(url, headers=headers, json=payload, timeout=10, allow_redirects=False)
             
             if response.status_code == 201:
-                logger.info(f"Email notification sent successfully to {recipient_email}")
+                logger.info("Email notification sent")
                 return True
             else:
                 logger.error(f"Email notification failed: {response.status_code}")
                 return False
                 
         except Exception as e:
-            logger.error(f"Email notification error: {str(e)}")
+            logger.warning("Email notification request failed")
             return False
     
     def send_multi_platform_notification(

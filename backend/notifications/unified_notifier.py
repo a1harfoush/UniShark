@@ -2,11 +2,18 @@
 import logging
 from typing import Dict, List, Optional, Any
 from datetime import datetime, timedelta
+from html import escape
+from cryptography.fernet import InvalidToken
+from postgrest.exceptions import APIError
+from core.security import decrypt_secret_or_plaintext
+from core.validators import is_discord_webhook_url
+from utils.error_tracker import MAX_CONSECUTIVE_FAILURES
 from notifications.providers.email_sender import send_email
-from notifications.providers.telegram_sender import send_telegram_sync
+from notifications.providers.telegram_sender import escape_markdown_v2, send_telegram_sync
 from db.supabase_client import get_supabase_client
 from utils.notification_deduplicator import NotificationDeduplicator
 from utils.gradebook import extract_additional_gradebook_grades
+from notifications.personality import normalize_personality
 import requests
 import re
 
@@ -27,22 +34,30 @@ class UnifiedNotifier:
         
     def _get_user_preferences(self) -> Dict:
         """Get user notification preferences from database"""
+        fields = "notify_via_email, notify_via_telegram, telegram_chat_id, discord_webhook"
         try:
-            response = self.db.table('user_credentials').select(
-                'notify_via_email, notify_via_telegram, telegram_chat_id, discord_webhook'
-            ).eq('user_id', self.user_id).single().execute()
-            return response.data if response.data else {}
-        except Exception as e:
-            logger.error(f"Error fetching user preferences for {self.user_id}: {e}")
+            try:
+                rows = self.db.table("user_credentials").select(
+                    fields + ", notification_personality"
+                ).eq("user_id", self.user_id).limit(1).execute().data
+            except APIError as exc:
+                if exc.code not in {"PGRST204", "42703"} or "notification_personality" not in (exc.message or ""):
+                    raise
+                rows = self.db.table("user_credentials").select(fields).eq(
+                    "user_id", self.user_id
+                ).limit(1).execute().data
+            return rows[0] if rows else {}
+        except Exception:
+            logger.error("Could not load notification preferences")
             return {}
-    
+
     def _get_user_email(self) -> Optional[str]:
         """Get user email from users table"""
         try:
-            response = self.db.table('users').select('email').eq('id', self.user_id).single().execute()
-            return response.data['email'] if response.data else None
+            response = self.db.table('users').select('email').eq('id', self.user_id).limit(1).execute()
+            return response.data[0]['email'] if response.data else None
         except Exception as e:
-            logger.error(f"Error fetching user email for {self.user_id}: {e}")
+            logger.error("Could not load notification email")
             return None
     
     def _is_first_scrape(self) -> bool:
@@ -54,29 +69,25 @@ class UnifiedNotifier:
             logger.error(f"Error checking first scrape status for {self.user_id}: {e}")
             return False
     
-    def _escape_markdown_v2(self, text: str) -> str:
-        """Escape special characters for Telegram MarkdownV2"""
-        if not text:
-            return ""
-        special_chars = ['_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!']
-        for char in special_chars:
-            text = text.replace(char, f'\\{char}')
-        return text
-    
+    _escape_markdown_v2 = staticmethod(escape_markdown_v2)
+
     def _send_discord_notification(self, content: str, embeds: List[Dict] = None):
-        """Send notification to Discord webhook"""
-        webhook_url = self.user_prefs.get('discord_webhook')
-        if not webhook_url or "discord.com" not in webhook_url:
-            return
-        
-        payload = {"content": content, "embeds": embeds if embeds else []}
         try:
-            response = requests.post(webhook_url, json=payload, timeout=15)
-            response.raise_for_status()
-            logger.info(f"Discord notification sent to user {self.user_id}")
-        except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to send Discord notification to user {self.user_id}: {e}")
-    
+            webhook_url = decrypt_secret_or_plaintext(self.user_prefs.get("discord_webhook"))
+        except (InvalidToken, UnicodeError, ValueError, TypeError):
+            logger.warning("Saved Discord webhook could not be read")
+            return
+        if not is_discord_webhook_url(webhook_url):
+            return
+
+        payload = {"content": content, "embeds": embeds or [], "allowed_mentions": {"parse": []}}
+        try:
+            response = requests.post(webhook_url, json=payload, timeout=10, allow_redirects=False)
+            if not 200 <= response.status_code < 300:
+                logger.warning("Discord webhook returned HTTP %d", response.status_code)
+        except requests.RequestException:
+            logger.warning("Discord notification request failed")
+
     def _send_email_notification(self, subject: str, html_content: str):
         """Send email notification"""
         if not self.user_prefs.get('notify_via_email') or not self.user_email:
@@ -86,7 +97,7 @@ class UnifiedNotifier:
             send_email(self.user_email, self.user_email, subject, html_content)
             logger.info(f"Email notification sent to user {self.user_id}")
         except Exception as e:
-            logger.error(f"Failed to send email notification to user {self.user_id}: {e}")
+            logger.error("Email notification failed")
     
     def _send_telegram_notification(self, message: str):
         """Send Telegram notification"""
@@ -94,10 +105,15 @@ class UnifiedNotifier:
             return
         
         try:
-            send_telegram_sync(self.user_prefs['telegram_chat_id'], message)
+            send_telegram_sync(
+                self.user_prefs['telegram_chat_id'],
+                message,
+                normalize_personality(self.user_prefs.get('notification_personality')),
+                formatted=True,
+            )
             logger.info(f"Telegram notification sent to user {self.user_id}")
         except Exception as e:
-            logger.error(f"Failed to send Telegram notification to user {self.user_id}: {e}")
+            logger.error("Telegram notification failed")
     
     def send_first_scrape_confirmation(self, scraped_data: Dict):
         """Send confirmation notification for first scrape with all found items"""
@@ -400,31 +416,31 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         if new_items['assignments']:
             html += "<h3>📝 New Assignments:</h3><ul>"
             for assignment in new_items['assignments']:
-                html += f"<li><strong>{assignment.get('name', 'Unnamed')}</strong> - {assignment.get('course', 'N/A')} (Due: {assignment.get('closed_at', 'N/A')})</li>"
+                html += f"<li><strong>{escape(str(assignment.get('name', 'Unnamed')))}</strong> - {escape(str(assignment.get('course', 'N/A')))} (Due: {escape(str(assignment.get('closed_at', 'N/A')))})</li>"
             html += "</ul>"
         
         if new_items['quizzes']:
             html += "<h3>📊 New Quizzes:</h3><ul>"
             for quiz in new_items['quizzes']:
-                html += f"<li><strong>{quiz.get('name', 'Unnamed')}</strong> - {quiz.get('course', 'N/A')} (Due: {quiz.get('closed_at', 'N/A')})</li>"
+                html += f"<li><strong>{escape(str(quiz.get('name', 'Unnamed')))}</strong> - {escape(str(quiz.get('course', 'N/A')))} (Due: {escape(str(quiz.get('closed_at', 'N/A')))})</li>"
             html += "</ul>"
 
         if new_items.get('grades'):
             html += "<h3>📘 New Grades:</h3><ul>"
             for grade in new_items['grades']:
-                html += f"<li><strong>{grade.get('name', 'Unnamed')}</strong> - {grade.get('course', 'N/A')} ({grade.get('grade', 'N/A')})</li>"
+                html += f"<li><strong>{escape(str(grade.get('name', 'Unnamed')))}</strong> - {escape(str(grade.get('course', 'N/A')))} ({escape(str(grade.get('grade', 'N/A')))})</li>"
             html += "</ul>"
         
         if new_items['absences']:
             html += "<h3>📅 New Absences:</h3><ul>"
             for absence in new_items['absences']:
-                html += f"<li><strong>{absence.get('course', 'N/A')}</strong> - {absence.get('type', 'N/A')} on {absence.get('date', 'N/A')} ({absence.get('status', 'N/A')})</li>"
+                html += f"<li><strong>{escape(str(absence.get('course', 'N/A')))}</strong> - {escape(str(absence.get('type', 'N/A')))} on {escape(str(absence.get('date', 'N/A')))} ({escape(str(absence.get('status', 'N/A')))})</li>"
             html += "</ul>"
         
         if new_items['courses']:
             html += "<h3>📚 New Courses Available:</h3><ul>"
             for course in new_items['courses']:
-                html += f"<li><strong>{course.get('name', 'N/A')}</strong> - {course.get('hours', 'N/A')} hours, {course.get('fees', 'N/A')}</li>"
+                html += f"<li><strong>{escape(str(course.get('name', 'N/A')))}</strong> - {escape(str(course.get('hours', 'N/A')))} hours, {escape(str(course.get('fees', 'N/A')))}</li>"
             html += "</ul>"
         
         html += "<p>Stay on top of your studies! 🦈<br>- The UniShark Team</p>"
@@ -509,7 +525,7 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         email_html = f"""
         <h2>⏰ Deadline Reminder</h2>
         <p>Hi there,</p>
-        <p>Just a heads up! The deadline for <strong>{task_name}</strong> in course <em>{course_name}</em> is approaching.</p>
+        <p>Just a heads up! The deadline for <strong>{escape(str(task_name))}</strong> in course <em>{escape(str(course_name))}</em> is approaching.</p>
         
         <div style="background-color: #fff3cd; border: 1px solid #ffeaa7; padding: 15px; border-radius: 5px; margin: 15px 0;">
             <h3 style="color: #856404; margin-top: 0;">📅 Due Date: {deadline_formatted}</h3>
@@ -582,7 +598,7 @@ Don't let this slip by\\! Stay sharp 🦈"""
         
         <div style="background-color: #fff3cd; border: 1px solid #ffeaa7; padding: 15px; border-radius: 5px; margin: 15px 0;">
             <h3 style="color: #856404; margin-top: 0;">{error_info['type_name']}</h3>
-            <p style="color: #856404; margin-bottom: 0;">{friendly_message}</p>
+            <p style="color: #856404; margin-bottom: 0;">{escape(str(friendly_message))}</p>
         </div>
         
         <p>Don't worry - UniShark will automatically retry on the next scheduled run. If this issue persists, please check your settings or contact support.</p>
@@ -628,8 +644,8 @@ Don't worry \\- UniShark will automatically retry on the next scheduled run\\. I
             "description": "UniShark has temporarily suspended automatic scraping for your account due to consecutive failures.",
             "color": 15158332,  # Red
             "fields": [
-                {"name": "Reason", "value": "6 consecutive scraping failures", "inline": True},
-                {"name": "Action Required", "value": "Please check your settings and manually test", "inline": True},
+                {"name": "Reason", "value": f"{MAX_CONSECUTIVE_FAILURES} consecutive scraping failures", "inline": True},
+                {"name": "Action Required", "value": "Review your settings and reset suspension", "inline": True},
             ]
         }]
         
@@ -637,17 +653,17 @@ Don't worry \\- UniShark will automatically retry on the next scheduled run\\. I
         
         # Email notification
         email_subject = "URGENT: UniShark Auto-Scraping Suspended"
-        email_html = """
+        email_html = f"""
         <h2>🚨 Auto-Scraping Suspended</h2>
         <p>Hi there,</p>
-        <p><strong>Important:</strong> UniShark has temporarily suspended automatic scraping for your account due to 6 consecutive failures.</p>
+        <p><strong>Important:</strong> UniShark has temporarily suspended automatic scraping for your account due to {MAX_CONSECUTIVE_FAILURES} consecutive failures.</p>
         
         <div style="background-color: #f8d7da; border: 1px solid #f5c6cb; padding: 15px; border-radius: 5px; margin: 15px 0;">
             <h3 style="color: #721c24; margin-top: 0;">What this means:</h3>
             <ul style="color: #721c24;">
                 <li>Automatic scraping has been paused to prevent further issues</li>
                 <li>You won't receive new item notifications until this is resolved</li>
-                <li>Manual scraping is still available in your dashboard</li>
+                <li>Reset the suspension from your dashboard to resume scraping</li>
             </ul>
         </div>
         
@@ -655,11 +671,10 @@ Don't worry \\- UniShark will automatically retry on the next scheduled run\\. I
         <ol>
             <li>Check your DULMS credentials in settings</li>
             <li>Verify your CAPTCHA API keys have sufficient credits</li>
-            <li>Try a manual scrape to test if the issue is resolved</li>
+            <li>Reset suspension and start a manual scrape</li>
             <li>Contact support if problems persist</li>
         </ol>
         
-        <p>Once you successfully complete a manual scrape, automatic scraping will resume.</p>
         
         <p>We're here to help! 🦈<br>
         - The UniShark Team</p>
@@ -668,23 +683,22 @@ Don't worry \\- UniShark will automatically retry on the next scheduled run\\. I
         self._send_email_notification(email_subject, email_html)
         
         # Telegram notification
-        telegram_message = """🚨 *URGENT: Auto\\-Scraping Suspended*
+        telegram_message = f"""🚨 *URGENT: Auto\\-Scraping Suspended*
 
-UniShark has temporarily suspended automatic scraping for your account due to 6 consecutive failures\\.
+UniShark has temporarily suspended automatic scraping for your account due to {MAX_CONSECUTIVE_FAILURES} consecutive failures\\.
 
 *What this means:*
 • Automatic scraping has been paused
 • You won't receive new notifications until resolved
-• Manual scraping is still available
+• Reset the suspension to resume scraping
 
 *What to do:*
 1\\. Check your DULMS credentials
 2\\. Verify CAPTCHA API credits
-3\\. Try a manual scrape test
+3\\. Reset suspension and start a manual scrape
 4\\. Contact support if needed
+"""
 
-Once you complete a successful manual scrape, automatic scraping will resume\\. 🦈"""
-        
         self._send_telegram_notification(telegram_message)
 
     def _get_error_display_info(self, error_type) -> Dict:
@@ -796,6 +810,6 @@ def send_unified_deadline_reminder(user_id: str, task: Dict, deadline: datetime,
     try:
         notifier = UnifiedNotifier(user_id)
         notifier.send_deadline_reminder(task, deadline, reminder_hours)
-        logger.info(f"Deadline reminder sent for user {user_id}, task: {task.get('name', 'Unknown')}")
+        logger.info("Deadline reminder sent")
     except Exception as e:
         logger.error(f"Error sending deadline reminder for user {user_id}: {e}", exc_info=True)
