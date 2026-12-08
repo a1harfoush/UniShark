@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 
 const getLocalKey = (userId: string) => `userScrapeData_${userId}`;
@@ -100,129 +100,95 @@ export function mergeScrapeData(oldData: any, newData: any) {
     merged.course_registration = newData.course_registration;
   }
 
-  // Store raw data for debugging
-  merged.rawData = merged.rawData || [];
-  merged.rawData.push({
-    timestamp: new Date().toISOString(),
-    data: newData,
-    summary: {
-      quizzes_with_results: newData.quizzes?.quizzes_with_results?.length || 0,
-      quizzes_without_results: newData.quizzes?.quizzes_without_results?.length || 0,
-      assignments: Array.isArray(newData.assignments) ? newData.assignments.length : (newData.assignments?.assignments?.length || 0),
-      absences: Array.isArray(newData.absences) ? newData.absences.length : (newData.absences?.absences?.length || 0),
-      grades: newGrades.length,
-      courses_from_quizzes: newData.quizzes?.courses_found_on_page?.length || 0,
-      courses_from_assignments: newData.assignments?.courses_found_on_page?.length || 0,
-      courses_from_gradebook: newData.gradebook?.courses?.length || 0
-    }
-  });
+  delete merged.rawData;
+  return merged;
+}
 
-  // Keep only last 5 raw data entries to prevent storage bloat
-  if (merged.rawData.length > 5) {
-    merged.rawData = merged.rawData.slice(-5);
+function readArchive(key: string) {
+  try {
+    const stored = localStorage.getItem(key);
+    const value = stored ? JSON.parse(stored) : null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    delete value.rawData;
+    for (const field of ["courses", "quizzes", "assignments", "grades", "absences"]) {
+      if (!Array.isArray(value[field])) delete value[field];
+    }
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function fingerprint(remoteData: any, data: any) {
+  let hash = 2166136261;
+  function add(value: unknown) {
+    const text = String(value ?? "");
+    for (let index = 0; index < text.length; index++) {
+      hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+    }
+    hash = Math.imul(hash ^ 31, 16777619);
   }
 
-  // Debug logging
-  console.log('Merge operation details:', {
-    oldDataKeys: Object.keys(oldData),
-    newDataKeys: Object.keys(newData),
-    mergedKeys: Object.keys(merged),
-    coursesCount: merged.courses?.length,
-    quizzesCount: merged.quizzes?.length,
-    assignmentsCount: merged.assignments?.length,
-    gradesCount: merged.grades?.length,
-    absencesCount: merged.absences?.length
-  });
-
-  return merged;
+  add(remoteData.id);
+  add(remoteData.scraped_at ?? data.scraped_at);
+  add(remoteData.new_items_found);
+  const groups = [
+    Array.isArray(data.quizzes) ? data.quizzes : data.quizzes?.quizzes_without_results,
+    data.quizzes?.quizzes_with_results,
+    Array.isArray(data.assignments) ? data.assignments : data.assignments?.assignments,
+    Array.isArray(data.absences) ? data.absences : data.absences?.absences,
+    extractAllGrades(data),
+    extractAllCourses(data).map((course) => ({ course })),
+    data.course_registration?.available_courses,
+  ];
+  for (const group of groups) {
+    add(group?.length ?? 0);
+    for (const item of group ?? []) {
+      for (const field of ["id", "course", "name", "type", "date", "group", "status", "grade", "closed_at", "closed_at_parsed", "due_date", "submission_status", "grading_status", "fees", "hours"]) {
+        add(item?.[field] ?? item?.[field.toUpperCase()]);
+      }
+    }
+  }
+  add(data.course_registration?.registration_end_date);
+  return `v2:${hash >>> 0}`;
 }
 
 export function useLocalScrapeData(remoteData: any) {
   const { userId } = useAuth();
-  const [localData, setLocalData] = useState<any>(() => {
-    // Initialize state from localStorage on mount
-    if (typeof window === 'undefined' || !userId) return null;
-    const userKey = getLocalKey(userId);
-    const stored = localStorage.getItem(userKey);
-    return stored ? JSON.parse(stored) : null;
-  });
+  const [archive, setArchive] = useState<{ userId: string; data: any } | null>(null);
+  const inMemory = useRef<typeof archive>(null);
 
-  useEffect(() => {
-    // This effect runs when new remote data arrives.
-    // It merges the new data with the existing local data.
-    if (!remoteData || !userId) return;
-
-    // Get the most recent version from storage, or start fresh
-    const userKey = getLocalKey(userId);
-    const stored = localStorage.getItem(userKey);
-    const oldData = stored ? JSON.parse(stored) : {};
-
-    // --- HEAVY DEBUGGING ---
-    console.log("--- TRIGGERING LOCAL DATA MERGE ---");
-    console.log("1. OLD DATA FROM STORAGE:", JSON.stringify(oldData, null, 2));
-    console.log("2. NEW REMOTE DATA RECEIVED:", JSON.stringify(remoteData, null, 2));
-    // --- END DEBUGGING ---
-    
-    // Create a unique identifier for this scrape data to prevent duplicate processing
-    const scrapeId = JSON.stringify(remoteData).slice(0, 50); // Simple hash
-    if (oldData.lastProcessedScrapeId === scrapeId) {
-      // This data has already been processed, don't merge again
-      console.log('Skipping duplicate scrape data processing');
-      return;
-    }
-    
-    // Extract scraped data from the wrapper if it exists
-    const scrapedData = remoteData.scraped_data || remoteData;
-    
-    console.log('Processing new scrape data:', {
-      scrapeId,
-      hasQuizzes: !!scrapedData.quizzes,
-      hasAssignments: !!scrapedData.assignments,
-      hasAbsences: !!scrapedData.absences,
-      hasGradebook: !!scrapedData.gradebook,
-      quizzesWithResults: scrapedData.quizzes?.quizzes_with_results?.length || 0,
-      quizzesWithoutResults: scrapedData.quizzes?.quizzes_without_results?.length || 0,
-      assignments: Array.isArray(scrapedData.assignments) ? scrapedData.assignments.length : (scrapedData.assignments?.assignments?.length || 0),
-      absences: Array.isArray(scrapedData.absences) ? scrapedData.absences.length : (scrapedData.absences?.absences?.length || 0),
-      grades: extractAllGrades(scrapedData).length
-    });
-    
-    const merged = mergeScrapeData(oldData, scrapedData);
-    merged.lastProcessedScrapeId = scrapeId;
-    
-    // Update both the component state and localStorage
-    setLocalData(merged);
-    localStorage.setItem(userKey, JSON.stringify(merged));
-    
-    console.log('Local storage updated with new scrape data:', {
-      oldCount: {
-        courses: oldData.courses?.length || 0,
-        quizzes: oldData.quizzes?.length || 0,
-        assignments: oldData.assignments?.length || 0,
-        absences: oldData.absences?.length || 0
-      },
-      newCount: {
-        courses: merged.courses?.length || 0,
-        quizzes: merged.quizzes?.length || 0,
-        assignments: merged.assignments?.length || 0,
-        absences: merged.absences?.length || 0
-      }
-    });
-
-  }, [remoteData, userId]); // Dependency on remoteData and userId ensures this runs when new data is fetched
-
-  // Clear local data when user changes
   useEffect(() => {
     if (!userId) {
-      setLocalData(null);
+      inMemory.current = null;
+      setArchive(null);
       return;
     }
-    
-    // Load data for the current user
     const userKey = getLocalKey(userId);
-    const stored = localStorage.getItem(userKey);
-    setLocalData(stored ? JSON.parse(stored) : null);
-  }, [userId]);
+    const oldData = inMemory.current?.userId === userId ? inMemory.current.data : readArchive(userKey);
+    if (!remoteData) {
+      setArchive({ userId, data: oldData });
+      return;
+    }
 
-  return localData;
+    const data = remoteData.scraped_data || remoteData;
+    const scrapeId = fingerprint(remoteData, data);
+    if (oldData?.lastProcessedScrapeId === scrapeId) {
+      setArchive((previous) => previous?.userId === userId && previous.data?.lastProcessedScrapeId === scrapeId
+        ? previous : { userId, data: oldData });
+      return;
+    }
+
+    const merged = mergeScrapeData(oldData ?? {}, data);
+    merged.lastProcessedScrapeId = scrapeId;
+    inMemory.current = { userId, data: merged };
+    setArchive(inMemory.current);
+    try {
+      localStorage.setItem(userKey, JSON.stringify(merged));
+    } catch {
+      // The current view can still render scraped data when storage is unavailable.
+    }
+  }, [remoteData, userId]);
+
+  return archive && archive.userId === userId ? archive.data : null;
 }

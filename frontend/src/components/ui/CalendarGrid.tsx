@@ -1,23 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { DayPicker, getDefaultClassNames } from "react-day-picker";
-import { cn } from "@/lib/utils";
-import { ChevronLeft, ChevronRight, CalendarDays } from "lucide-react";
-
-interface CalendarDayCellProps {
-  date: Date;
-  currentMonth: Date;
-  selectedDate: Date | undefined;
-  onSelect: (date: Date) => void;
-  // Event markers for this date
-  hasDeadline: boolean;
-  hasExam: boolean;
-  hasQuiz: boolean;
-  hasEvent: boolean;
-  isToday: boolean;
-  isOutside: boolean;
-}
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
@@ -95,7 +79,8 @@ function CalendarGrid({ currentMonth, selectedDate, onSelect, eventMap, today }:
             return (
               <div
                 key={`empty-${idx}`}
-                className="h-12 bg-background-secondary/30"
+                className="h-12 bg-background-secondary/20"
+                aria-hidden="true"
               />
             );
           }
@@ -105,7 +90,6 @@ function CalendarGrid({ currentMonth, selectedDate, onSelect, eventMap, today }:
           const hasDeadline = events?.types.has("deadline") ?? false;
           const hasExam = events?.types.has("exam") ?? false;
           const hasQuiz = events?.types.has("quiz") ?? false;
-          const hasEvent = hasDeadline || hasExam || hasQuiz;
 
           const isSelected = isSameDay(date, selectedDate);
           const isToday = dateKey === todayKey;
@@ -115,9 +99,9 @@ function CalendarGrid({ currentMonth, selectedDate, onSelect, eventMap, today }:
               key={dateKey}
               className={`
                 relative h-12 flex flex-col items-center justify-center
-                cursor-pointer transition-all duration-200
+                cursor-pointer transition-all duration-200 z-10
                 ${isSelected
-                  ? "bg-accent-primary/20"
+                  ? "bg-accent-primary/20 ring-1 ring-accent-primary/40"
                   : "bg-background-secondary hover:bg-background-secondary/80"}
                 group
               `}
@@ -140,7 +124,7 @@ function CalendarGrid({ currentMonth, selectedDate, onSelect, eventMap, today }:
               {/* Day number */}
               <span
                 className={`
-                  font-mono text-sm leading-none
+                  font-mono text-sm leading-none select-none
                   ${isSelected
                     ? "text-accent-primary font-bold"
                     : isToday
@@ -152,45 +136,37 @@ function CalendarGrid({ currentMonth, selectedDate, onSelect, eventMap, today }:
                 {date.getDate()}
               </span>
 
-              {/* Today indicator dot */}
+              {/* Today indicator dot — shown when not selected */}
               {isToday && !isSelected && (
-                <div className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-state-warning" />
+                <div className="absolute bottom-0.5 w-1.5 h-1.5 rounded-full bg-state-warning shadow-[0_0_6px_rgba(255,145,0,0.8)]" />
               )}
 
-              {/* Selected indicator */}
+              {/* Selected ring indicator */}
               {isSelected && (
-                <div className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-accent-primary"
-                  style={{ boxShadow: "0 0 6px rgba(137, 221, 255, 0.8)" }}
-                />
+                <div className="absolute bottom-0.5 w-1.5 h-1.5 rounded-full bg-accent-primary shadow-[0_0_8px_rgba(137,221,255,0.9)]" />
               )}
 
-              {/* RED MARK for deadline days */}
+              {/* RED MARK — deadline: always on top, full-width bottom bar */}
               {hasDeadline && (
                 <div
-                  className="absolute bottom-0 left-0 right-0 h-1 rounded-sm bg-state-error animate-pulse"
-                  style={{ boxShadow: "0 0 6px rgba(244, 67, 54, 0.8)" }}
+                  className="absolute bottom-0 left-0 right-0 h-1 rounded-sm bg-state-error animate-pulse z-20"
+                  style={{ boxShadow: "0 0 8px rgba(244, 67, 54, 0.9)" }}
                 />
               )}
 
-              {/* Intensity lines — only show if no RED MARK */}
-              {!hasDeadline && hasEvent && (
-                <div className="absolute bottom-0 left-0 right-0 flex justify-center gap-0.5">
+              {/* Intensity lines — shown only when no RED MARK */}
+              {!hasDeadline && (hasExam || hasQuiz) && (
+                <div className="absolute bottom-0.5 left-0 right-0 flex justify-center gap-0.5 z-20">
                   {hasExam && (
                     <div
                       className="h-1 w-2 rounded-sm bg-state-warning"
-                      style={{ boxShadow: "0 0 4px rgba(255, 145, 0, 0.6)" }}
+                      style={{ boxShadow: "0 0 4px rgba(255, 145, 0, 0.7)" }}
                     />
                   )}
                   {hasQuiz && (
                     <div
                       className="h-1 w-2 rounded-sm bg-state-success"
-                      style={{ boxShadow: "0 0 4px rgba(195, 232, 141, 0.6)" }}
-                    />
-                  )}
-                  {hasDeadline && (
-                    <div
-                      className="h-1 w-2 rounded-sm bg-state-error animate-pulse"
-                      style={{ boxShadow: "0 0 4px rgba(244, 67, 54, 0.6)" }}
+                      style={{ boxShadow: "0 0 4px rgba(195, 232, 141, 0.7)" }}
                     />
                   )}
                 </div>
@@ -228,6 +204,7 @@ function CalendarNavigation({ currentMonth, onPrevious, onNext, onToday }: Calen
       <div className="flex items-center gap-2">
         {/* Today button */}
         <button
+          type="button"
           onClick={onToday}
           className="
             font-mono text-xs px-2 py-1 rounded
@@ -241,6 +218,7 @@ function CalendarNavigation({ currentMonth, onPrevious, onNext, onToday }: Calen
 
         {/* Prev month */}
         <button
+          type="button"
           onClick={onPrevious}
           className="
             h-7 w-7 flex items-center justify-center rounded
@@ -255,6 +233,7 @@ function CalendarNavigation({ currentMonth, onPrevious, onNext, onToday }: Calen
 
         {/* Next month */}
         <button
+          type="button"
           onClick={onNext}
           className="
             h-7 w-7 flex items-center justify-center rounded

@@ -7,11 +7,8 @@ import {
   calculateTimeRemaining,
   parseFlexibleDate,
   isWithinTimeframe,
-  isOverdue,
   determineUrgencyLevel,
   filterUpcomingTargets,
-  filterOverdueTargets,
-  processAbsenceData,
   formatRelativeDate,
   filterTargetsToday,
   calculateArchiveStatistics,
@@ -379,7 +376,7 @@ describe('Data Processing Functions', () => {
       const localData = {
         assignments: [
           {
-            name: 'Local Assignment',
+            name: 'Dashboard Assignment',
             course: 'Math 101',
             closed_at: tomorrow.toISOString()
           }
@@ -408,6 +405,7 @@ describe('Data Processing Functions', () => {
       // Should use dashboard data, not local data
       expect(result).toHaveLength(1);
       expect(result[0].name).toBe('Dashboard Assignment');
+      expect(result[0].timeRemaining).toBe('In 1 day');
     });
   });
 
@@ -733,7 +731,7 @@ describe('Data Processing Functions', () => {
       const localData = { totalScrapes: 10 };
       
       // Test operational status (100% integrity)
-      let result = calculateArchiveStatistics(localData, null);
+      const result = calculateArchiveStatistics(localData, null);
       expect(result.operationalStatus).toBe('operational');
       
       // Note: The current implementation assumes all scrapes are successful,

@@ -71,7 +71,7 @@ export default function TacticalScheduleWidget({ localData, dashboardData, isSca
                 📅
               </span>
               <h3 className="font-body font-bold text-base text-text-primary">
-                // TACTICAL SCHEDULE
+                {"// TACTICAL SCHEDULE"}
               </h3>
             </div>
             
@@ -124,9 +124,9 @@ export default function TacticalScheduleWidget({ localData, dashboardData, isSca
                   </div>
                 ))}
                 {upcomingTargets.length > 3 && (
-                  <Link href="/calendar" className="font-mono text-xs text-accent-primary hover:text-text-heading block mt-1">
+                  <span className="font-mono text-xs text-accent-primary hover:text-text-heading block mt-1">
                     +{upcomingTargets.length - 3} more → [VIEW_CALENDAR]
-                  </Link>
+                  </span>
                 )}
               </div>
             )}

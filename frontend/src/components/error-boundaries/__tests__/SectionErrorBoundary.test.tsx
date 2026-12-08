@@ -20,11 +20,8 @@ jest.mock('@/lib/data-recovery-engine', () => ({
 }));
 
 jest.mock('@/lib/logger', () => ({
-  Logger: jest.fn().mockImplementation(() => ({
-    error: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn()
-  }))
+  ...jest.requireActual('@/lib/logger'),
+  logger: { log: jest.fn() },
 }));
 
 // Component that throws an error for testing
@@ -71,7 +68,7 @@ describe('SectionErrorBoundary', () => {
 
   it('shows retry and restore buttons in section fallback', () => {
     render(
-      <SectionErrorBoundary section="Test Section">
+      <SectionErrorBoundary section="Test Section" enableRecovery={false}>
         <ThrowError shouldThrow={true} />
       </SectionErrorBoundary>
     );
@@ -93,21 +90,19 @@ describe('SectionErrorBoundary', () => {
 
   it('handles retry button click in section fallback', () => {
     const { rerender } = render(
-      <SectionErrorBoundary section="Test Section">
+      <SectionErrorBoundary section="Test Section" enableRecovery={false}>
         <ThrowError shouldThrow={true} />
       </SectionErrorBoundary>
     );
 
-    const retryButton = screen.getByRole('button', { name: /retry/i });
-    fireEvent.click(retryButton);
-
     // Rerender with no error
     rerender(
-      <SectionErrorBoundary section="Test Section">
+      <SectionErrorBoundary section="Test Section" enableRecovery={false}>
         <ThrowError shouldThrow={false} />
       </SectionErrorBoundary>
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(screen.getByText('Working component')).toBeInTheDocument();
   });
 

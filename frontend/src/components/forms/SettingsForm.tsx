@@ -1,17 +1,235 @@
 "use client";
-import { useSettings } from "@/lib/hooks/useSettings";
+
+import { useSettings, type UserSettings } from "@/lib/hooks/useSettings";
 import { Card } from "@/components/ui/Card";
-import { InputField } from "@/components/ui/InputField";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/Select";
 import TutorialModal from "./TutorialModal";
-import { useEffect, useState } from "react";
+import {
+    Bell,
+    Bot,
+    ChevronDown,
+    ChevronUp,
+    Clock,
+    KeyRound,
+    Lock,
+    Mail,
+    MessageCircle,
+    Radar,
+    Send,
+    ShieldCheck,
+    Siren,
+    Sparkles,
+} from "lucide-react";
+import { useAuth } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
+
+type TutorialTopic = "discord" | "nopecha" | "freecaptcha";
+type Personality = "default" | "aggressive" | "lock-in" | "cute";
+const SECRET_MASK = "********";
+
+const sampleAlert = "🚨 New Items Detected!\n\nUniShark found 1 new items:\n\n📊 New Quizzes:\n• Quiz 3 - Algorithms (Due: Tonight at 11:59 PM)";
+const alertPreviews: Record<Personality, string> = {
+    default: sampleAlert,
+    aggressive: `🚨🪖 LISTEN UP, CADET.\n${sampleAlert}\n\nStop doomscrolling. Open DULMS. Handle the target. No excuses, no side quests. 🫡`,
+    "lock-in": `🎯 LOCK-IN BRIEF\n${sampleAlert}\n\nSignal only. Main quest updated. ✅`,
+    cute: `🦈✨ Tiny Shark Update! ✨\n${sampleAlert}\n\nBestie the academic waters moved a lil. You got this fr fr 💅🌊📚`,
+};
+
+const scanIntervals = [
+    { label: "2h", value: 2 },
+    { label: "4h", value: 4 },
+    { label: "6h", value: 6 },
+    { label: "12h", value: 12 },
+    { label: "Daily", value: 24 },
+    { label: "Weekly", value: 168 },
+];
+
+const personalities: Array<{
+    value: Personality;
+    label: string;
+    description: string;
+    vibe: string;
+    icon: typeof Bell;
+}> = [
+    {
+        value: "default",
+        label: "Default",
+        description: "Clean, balanced alerts with a little shark energy. Helpful, readable, no chaos.",
+        vibe: "steady mode | useful details | light bite",
+        icon: Bell,
+    },
+    {
+        value: "aggressive",
+        label: "Aggressive",
+        description: "Drill-sergeant pressure. Loud, blunt, and allergic to excuses when deadlines appear.",
+        vibe: "LOCK IN NOW | harsh nudges | no mercy",
+        icon: Siren,
+    },
+    {
+        value: "lock-in",
+        label: "Lock-In",
+        description: "Zero yap. Short tactical briefs with only what changed, what is due, and what matters.",
+        vibe: "focus mode | concise | main quest only",
+        icon: Radar,
+    },
+    {
+        value: "cute",
+        label: "Cute",
+        description: "Soft chaos, extra emojis, friendly hype, and tiny victory laps when the hunt goes well.",
+        vibe: "bestie energy | cozy reminders | sparkle spam",
+        icon: Sparkles,
+    },
+];
+
+function Field({
+    id,
+    label,
+    type = "text",
+    value,
+    onChange,
+    placeholder,
+    autoComplete,
+    onClear,
+}: {
+    id: string;
+    label: string;
+    type?: string;
+    value: string | number;
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    placeholder?: string;
+    autoComplete?: string;
+    onClear?: () => void;
+}) {
+    const masked = Boolean(onClear) && value === SECRET_MASK;
+    return (
+        <div>
+        <label htmlFor={id} className="block">
+            <span className="mb-2 block font-body text-xs uppercase tracking-wide text-text-secondary">{label}</span>
+            <input
+                id={id}
+                type={type}
+                value={masked ? "" : value}
+                onChange={onChange}
+                placeholder={masked ? "Configured · enter a replacement" : placeholder}
+                autoComplete={autoComplete}
+                className="w-full rounded border border-accent-primary/15 bg-background-primary/55 px-3 py-2.5 font-body text-sm text-text-primary outline-none transition focus:border-accent-primary/70 focus:bg-background-primary/80 focus:shadow-glow-primary"
+            />
+        </label>
+        {onClear && value !== "" && (
+            <button type="button" aria-label={`Clear ${label}`} onClick={onClear} className="mt-2 text-xs text-accent-primary hover:underline">
+                Clear
+            </button>
+        )}
+        </div>
+    );
+}
+
+function SettingCard({
+    title,
+    subtitle,
+    icon: Icon,
+    children,
+}: {
+    title: string;
+    subtitle: string;
+    icon: typeof Bell;
+    children: React.ReactNode;
+}) {
+    return (
+        <Card className="overflow-hidden rounded border-accent-primary/15 bg-background-secondary/60 p-4 shadow-none sm:p-5">
+            <div className="mb-5 flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-accent-primary/20 bg-accent-primary/10 text-accent-primary">
+                    <Icon size={18} />
+                </div>
+                <div>
+                    <h2 className="font-heading text-sm text-text-heading sm:text-base">{title}</h2>
+                    <p className="mt-1 max-w-2xl font-body text-xs leading-relaxed text-text-secondary sm:text-sm">
+                        {subtitle}
+                    </p>
+                </div>
+            </div>
+            {children}
+        </Card>
+    );
+}
+
+function ToggleRow({
+    label,
+    description,
+    checked,
+    onCheckedChange,
+    icon: Icon,
+}: {
+    label: string;
+    description: string;
+    checked: boolean;
+    onCheckedChange: (checked: boolean) => void;
+    icon: typeof Bell;
+}) {
+    return (
+        <div className="flex items-center justify-between gap-4 rounded border border-accent-primary/10 bg-background-primary/35 p-3">
+            <div className="flex min-w-0 items-center gap-3">
+                <Icon size={17} className="shrink-0 text-accent-primary" />
+                <div className="min-w-0">
+                    <div className="font-body text-sm font-semibold text-text-primary">{label}</div>
+                    <div className="font-body text-xs leading-relaxed text-text-secondary">{description}</div>
+                </div>
+            </div>
+            <Switch
+                checked={checked}
+                onCheckedChange={onCheckedChange}
+                className="border-accent-primary/25 data-[state=checked]:border-accent-primary data-[state=checked]:bg-accent-primary data-[state=unchecked]:bg-background-primary"
+            />
+        </div>
+    );
+}
+
+function SegmentedNumber({
+    value,
+    options,
+    onChange,
+}: {
+    value: number;
+    options: Array<{ label: string; value: number }>;
+    onChange: (value: number) => void;
+}) {
+    return (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {options.map((option) => {
+                const active = value === option.value;
+                return (
+                    <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => onChange(option.value)}
+                        className={[
+                            "h-10 rounded border px-2 font-mono text-xs transition",
+                            active
+                                ? "border-accent-primary bg-accent-primary text-background-primary shadow-glow-primary"
+                                : "border-accent-primary/15 bg-background-primary/35 text-text-secondary hover:border-accent-primary/60 hover:text-text-primary",
+                        ].join(" ")}
+                    >
+                        {option.label}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
 
 export default function SettingsForm() {
-    const { settings, isLoading, updateSettings, isUpdating } = useSettings();
-    const [formData, setFormData] = useState(settings || {});
-    const [tutorialTopic, setTutorialTopic] = useState<'discord' | 'nopecha' | 'freecaptcha' | null>(null);
+    const { settings, isLoading, updateSettingsAsync, isUpdating } = useSettings();
+    const { getToken } = useAuth();
+    const router = useRouter();
+    const [formData, setFormData] = useState<UserSettings>({});
+    const [tutorialTopic, setTutorialTopic] = useState<TutorialTopic | null>(null);
+    const [captchaOpen, setCaptchaOpen] = useState(false);
+    const [inlineError, setInlineError] = useState("");
+    const [saveStage, setSaveStage] = useState("");
+    const [personality, setPersonality] = useState<Personality>("default");
 
     useEffect(() => {
         if (settings) {
@@ -19,449 +237,324 @@ export default function SettingsForm() {
                 ...settings,
                 notify_via_email: settings.notify_via_email || false,
                 notify_via_telegram: settings.notify_via_telegram || false,
-                telegram_chat_id: settings.telegram_chat_id || '',
+                telegram_chat_id: settings.telegram_chat_id || "",
                 deadline_reminder_hours: settings.deadline_reminder_hours || 24,
                 deadline_notifications: settings.deadline_notifications || false,
+                check_interval_hours: settings.check_interval_hours ?? 4,
+                notification_personality: settings.notification_personality || "default",
             });
+            setCaptchaOpen(false);
+            setPersonality(personalities.find(({ value }) => value === settings.notification_personality)?.value ?? "default");
         }
     }, [settings]);
 
+    const hasCaptchaKey = useMemo(
+        () => Boolean(formData.fcb_api_key || formData.nopecha_api_key),
+        [formData.fcb_api_key, formData.nopecha_api_key]
+    );
+
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const { id, value } = e.target;
+        setInlineError("");
+        setFormData((prev) => ({ ...prev, [id]: e.target.type === "number" ? e.target.valueAsNumber : value }));
+    };
 
-        // Special handling for password field to clear placeholder when user starts typing
-        if (id === 'dulms_password' && formData.dulms_password === "********" && value !== "********") {
-            // User is typing a new password, clear the placeholder
-            setFormData(prev => ({ ...prev, [id]: value }));
-        } else {
-            setFormData(prev => ({ ...prev, [id]: value }));
+    const clearSecret = (field: "dulms_password" | "fcb_api_key" | "nopecha_api_key" | "discord_webhook") => {
+        setInlineError("");
+        setFormData((previous) => ({ ...previous, [field]: "" }));
+    };
+
+    const runValidatedFirstHunt = async () => {
+        const token = await getToken();
+        const response = await fetch("/api/settings/validate-and-hunt", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${token}`,
+            },
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.detail || "Could not verify DULMS credentials.");
         }
+
+        return data;
     };
 
-    const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const { id, checked } = e.target;
-        setFormData(prev => ({ ...prev, [id]: checked }));
-    };
-
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setInlineError("");
 
-        // Create a copy of formData for the payload
-        const payload = { ...formData };
-
-        // If the password field is empty or still the placeholder,
-        // do NOT include it in the update payload to avoid overwriting the real password
-        if (!payload.dulms_password || payload.dulms_password === "********") {
-            delete payload.dulms_password;
+        const webhook = formData.discord_webhook?.trim() ?? "";
+        if (webhook && webhook !== SECRET_MASK && !/^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) {
+            setInlineError("Enter a Discord webhook URL starting with https://discord.com/api/webhooks/.");
+            return;
         }
 
-        updateSettings(payload);
+        const interval = formData.check_interval_hours ?? 4;
+        if (!Number.isInteger(interval) || interval < 1 || interval > 168) {
+            setInlineError("Scan interval must be between 1 and 168 hours.");
+            return;
+        }
+
+        const payload = { ...formData, discord_webhook: webhook, notification_personality: personality };
+        try {
+            setSaveStage("Saving configuration...");
+            await updateSettingsAsync(payload);
+
+            if (!payload.dulms_password || !payload.dulms_username) {
+                setSaveStage("");
+                return;
+            }
+
+            setSaveStage("Verifying DULMS login...");
+            const { task_id } = await runValidatedFirstHunt();
+
+            toast.success("Credentials verified. First hunt launched.");
+            setSaveStage("Launching dashboard...");
+            router.push(`/dashboard?hunt=started${task_id ? `&taskId=${encodeURIComponent(task_id)}` : ""}`);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : "Settings could not be saved.";
+            setInlineError(message);
+            setSaveStage("");
+            toast.error(message);
+        }
+    };
+
+    if (isLoading) {
+        return <p className="p-4 font-mono text-sm text-text-secondary animate-pulse">{">"} loading configuration...</p>;
     }
 
-    const openTutorial = (topic: 'discord' | 'nopecha' | 'freecaptcha') => {
-        setTutorialTopic(topic);
-    };
-
-    const closeTutorial = () => {
-        setTutorialTopic(null);
-    };
-
-    if (isLoading) return <p className="animate-pulse"> loading configuration...</p>;
-
     return (
-        <div className="max-w-4xl mx-auto px-3 sm:px-4 lg:px-6">
-            <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6 lg:space-y-8">
-                <Card className="relative overflow-hidden p-3 sm:p-4 md:p-6">
-                    {/* Corner brackets - hidden on mobile for cleaner look */}
-                    <div className="hidden sm:block absolute top-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute top-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute bottom-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-b-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute bottom-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-b-2 border-accent-primary opacity-30"></div>
-
-                    <h2 className="font-heading text-sm sm:text-base md:text-lg text-accent-primary mb-2 sm:mb-3 md:mb-4 animate-flicker"
-                        style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-                        {`> DULMS_LOGIN_CREDENTIALS`}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-text-secondary mb-3 sm:mb-4 leading-relaxed">
-                        Enter your DULMS login credentials - same as the DULMS website.
-                    </p>
-                    <div className="bg-green-900/20 border border-green-500/30 rounded p-2 mb-3">
-                        <p className="text-xs text-green-400 flex items-center gap-2">
-                            <span>🔒</span>
-                            <span><strong>Encrypted & Secure</strong> - Your password is protected and never visible to anyone.</span>
-                        </p>
+        <div className="mx-auto max-w-7xl px-3 sm:px-4 lg:px-6">
+            <form onSubmit={handleSubmit} className="space-y-5">
+                {inlineError && (
+                    <div role="alert" className="rounded border border-state-error/40 bg-state-error/10 p-3 font-body text-sm text-state-error">
+                        {inlineError}
                     </div>
-                    <div className="space-y-3 sm:space-y-4">
-                        <InputField label="DULMS Username" id="dulms_username" value={formData.dulms_username || ''} onChange={handleInputChange} placeholder="Your DULMS username (e.g., student123)" />
-                        <InputField label="DULMS Password" id="dulms_password" type="password" value={formData.dulms_password || ''} onChange={handleInputChange} placeholder="Enter new password to update (leave blank to keep current)" />
+                )}
+
+                <SettingCard
+                    title="DULMS Login"
+                    subtitle="Your credentials are saved encrypted, then verified before the first hunt starts."
+                    icon={Lock}
+                >
+                    <div className="mb-4 flex items-center gap-2 rounded border border-state-success/20 bg-state-success/10 p-3 text-xs text-state-success">
+                        <ShieldCheck size={16} className="shrink-0" />
+                        <span>Password fields are protected. Leave the password as-is to keep the current one.</span>
                     </div>
-                </Card>
-
-                <Card className="relative overflow-hidden p-3 sm:p-4 md:p-6">
-                    {/* Corner brackets - hidden on mobile */}
-                    <div className="hidden sm:block absolute top-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute top-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute bottom-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-b-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute bottom-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-b-2 border-accent-primary opacity-30"></div>
-
-                    <h2 className="font-heading text-sm sm:text-base md:text-lg text-accent-primary mb-2 sm:mb-3 md:mb-4 animate-flicker"
-                        style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-                        {`> CAPTCHA_SOLVING_SERVICES`}
-                    </h2>
-                    <div className="bg-background-secondary/20 border border-accent-primary/20 rounded p-2 sm:p-3 mb-3 sm:mb-4">
-                        <p className="text-xs sm:text-sm text-text-secondary mb-1 sm:mb-2">
-                            <span className="font-semibold text-accent-primary">Required:</span> You need at least one CAPTCHA solving service to bypass DULMS security.
-                        </p>
-                        <p className="text-xs sm:text-sm text-text-secondary">
-                            <span className="font-semibold text-accent-primary">Recommended:</span> Use both services for maximum reliability. If one fails, the system automatically switches to the other.
-                        </p>
+                    <div className="grid gap-4 md:grid-cols-2">
+                        <Field
+                            id="dulms_username"
+                            label="DULMS Username"
+                            value={formData.dulms_username || ""}
+                            onChange={handleInputChange}
+                            placeholder="student123"
+                            autoComplete="username"
+                        />
+                        <Field
+                            id="dulms_password"
+                            onClear={() => clearSecret("dulms_password")}
+                            label="DULMS Password"
+                            type="password"
+                            value={formData.dulms_password || ""}
+                            onChange={handleInputChange}
+                            placeholder="Enter new password"
+                            autoComplete="current-password"
+                        />
                     </div>
-                    <div className="space-y-3 sm:space-y-4">
-                        <div className="space-y-2">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-                                <label className="font-body text-xs sm:text-sm md:text-base text-text-primary">
-                                    FreeCaptcha API Key
-                                    <span className="text-accent-primary font-semibold ml-1 block sm:inline">(Primary - Recommended)</span>
-                                </label>
-                                <button
-                                    type="button"
-                                    onClick={() => openTutorial('freecaptcha')}
-                                    className="text-accent-primary hover:text-text-heading transition-colors self-start sm:self-auto"
-                                    title="How to get FreeCaptcha API Key"
-                                >
-                                    <span className="font-mono text-xs border border-accent-primary/50 rounded px-1.5 py-0.5 hover:border-accent-primary">?</span>
-                                </button>
-                            </div>
-                            <p className="text-xs text-text-secondary mb-2">Fast and reliable. Works well with DULMS CAPTCHAs.</p>
-                            <InputField label="" id="fcb_api_key" value={formData.fcb_api_key || ''} onChange={handleInputChange} placeholder="Enter your FreeCaptcha API key" />
-                        </div>
+                </SettingCard>
 
-                        <div className="text-center text-text-secondary text-xs sm:text-sm py-2">
-                            <span className="bg-background-secondary px-2 sm:px-3 py-1 rounded">OR</span>
-                        </div>
-
-                        <div className="space-y-2">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-                                <label className="font-body text-xs sm:text-sm md:text-base text-text-primary">
-                                    NopeCHA API Key
-                                    <span className="text-text-secondary ml-1 block sm:inline">(Alternative)</span>
-                                </label>
-                                <button
-                                    type="button"
-                                    onClick={() => openTutorial('nopecha')}
-                                    className="text-accent-primary hover:text-text-heading transition-colors self-start sm:self-auto"
-                                    title="How to get NopeCHA API Key"
-                                >
-                                    <span className="font-mono text-xs border border-accent-primary/50 rounded px-1.5 py-0.5 hover:border-accent-primary">?</span>
-                                </button>
-                            </div>
-                            <p className="text-xs text-text-secondary mb-2">Alternative service. Good as backup or primary option.</p>
-                            <InputField label="" id="nopecha_api_key" value={formData.nopecha_api_key || ''} onChange={handleInputChange} placeholder="Enter your NopeCHA API key" />
-                        </div>
+                <SettingCard
+                    title="CAPTCHA Solver"
+                    subtitle="CAPTCHA is currently removed from the target system, so these keys are optional unless DULMS brings it back."
+                    icon={KeyRound}
+                >
+                    <div className="mb-3 rounded border border-accent-primary/15 bg-accent-primary/10 p-3 font-body text-xs leading-relaxed text-text-secondary">
+                        CAPTCHA handling is kept ready as a fallback, but the current DULMS target flow does not require a solver.
                     </div>
-                </Card>
+                    <button
+                        type="button"
+                        onClick={() => setCaptchaOpen((open) => !open)}
+                        className="flex w-full items-center justify-between rounded border border-accent-primary/15 bg-background-primary/35 px-3 py-3 text-left transition hover:border-accent-primary/50"
+                    >
+                        <span className="font-body text-sm text-text-primary">
+                            {hasCaptchaKey ? "CAPTCHA keys are configured" : "CAPTCHA keys are empty"}
+                        </span>
+                        <span className="flex items-center gap-2 font-mono text-xs text-accent-primary">
+                            {captchaOpen ? "Collapse" : "Manage"}
+                            {captchaOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </span>
+                    </button>
 
-                <Card className="relative overflow-hidden p-3 sm:p-4 md:p-6">
-                    {/* Corner brackets - hidden on mobile */}
-                    <div className="hidden sm:block absolute top-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute top-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute bottom-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-b-2 border-accent-primary opacity-30"></div>
-                    <div className="hidden sm:block absolute bottom-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-b-2 border-accent-primary opacity-30"></div>
-
-                    <h2 className="font-heading text-sm sm:text-base md:text-lg text-accent-primary mb-2 sm:mb-3 md:mb-4 animate-flicker"
-                        style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-                        {`> NOTIFICATION_CHANNELS`}
-                    </h2>
-                    <div className="bg-background-secondary/20 border border-accent-primary/20 rounded p-2 sm:p-3 mb-3 sm:mb-4">
-                        <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-                            Choose how you want to receive alerts about new assignments, quizzes, grades, and deadlines. You can enable multiple channels for maximum coverage.
-                        </p>
-                    </div>
-
-                    <div className="space-y-4 sm:space-y-6">
-                        {/* Email Section - First */}
-                        <div className="border border-accent-primary/20 rounded p-3 sm:p-4 bg-background-secondary/10">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
-                                <div className="flex items-center gap-3 flex-1">
-                                    <div className="w-6 h-6 sm:w-8 sm:h-8 bg-[#EA4335] rounded flex items-center justify-center flex-shrink-0">
-                                        <svg className="w-3 h-3 sm:w-4 sm:h-4 text-white" fill="currentColor" viewBox="0 0 24 24">
-                                            <path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-.904.732-1.636 1.636-1.636h3.819v.273L12 8.91l6.545-4.816v-.273h3.819c.904 0 1.636.732 1.636 1.636z" />
-                                        </svg>
-                                    </div>
-                                    <div className="flex-1">
-                                        <h3 className="font-semibold text-text-primary text-sm sm:text-base">Email Notifications</h3>
-                                        <p className="text-xs text-text-secondary">Professional emails sent to your registered address</p>
-                                    </div>
-                                </div>
-                                <div className="relative">
-                                    <Switch
-                                        id="notify_via_email"
-                                        checked={formData.notify_via_email || false}
-                                        onCheckedChange={(checked) => setFormData(prev => ({ ...prev, notify_via_email: checked }))}
-                                        className="data-[state=checked]:bg-accent-primary data-[state=unchecked]:bg-background-secondary border-2 data-[state=checked]:border-accent-primary data-[state=unchecked]:border-text-secondary/30"
-                                    />
-                                </div>
-                            </div>
-                            <div className="text-xs text-text-secondary bg-background-secondary/30 rounded p-2">
-                                <svg className="w-3 h-3 inline mr-1" fill="currentColor" viewBox="0 0 24 24">
-                                    <path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-.904.732-1.636 1.636-1.636h3.819v.273L12 8.91l6.545-4.816v-.273h3.819c.904 0 1.636.732 1.636 1.636z" />
-                                </svg>
-                                Emails will be sent to your account email address
-                            </div>
-                        </div>
-
-                        {/* Discord Section */}
-                        <div className="border border-accent-primary/20 rounded p-3 sm:p-4 bg-background-secondary/10">
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
-                                <div className="flex items-center gap-3 flex-1">
-                                    <div className="w-6 h-6 sm:w-8 sm:h-8 bg-[#5865F2] rounded flex items-center justify-center flex-shrink-0">
-                                        <svg className="w-3 h-3 sm:w-4 sm:h-4 text-white" fill="currentColor" viewBox="0 0 24 24">
-                                            <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-                                        </svg>
-                                    </div>
+                    {captchaOpen && (
+                        <div className="mt-4 grid gap-4 md:grid-cols-2">
+                            <div className="space-y-3 rounded border border-accent-primary/10 bg-background-primary/25 p-3">
+                                <div className="flex items-center justify-between gap-3">
                                     <div>
-                                        <h3 className="font-semibold text-text-primary text-sm sm:text-base">Discord Notifications</h3>
-                                        <p className="text-xs text-text-secondary">Rich embeds with detailed information</p>
+                                        <div className="font-body text-sm font-semibold text-text-primary">FreeCaptcha</div>
+                                        <p className="text-xs text-text-secondary">Primary solver, recommended first.</p>
                                     </div>
+                                    <button type="button" onClick={() => setTutorialTopic("freecaptcha")} className="font-mono text-xs text-accent-primary hover:text-text-heading">
+                                        Guide
+                                    </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => openTutorial('discord')}
-                                    className="text-accent-primary hover:text-text-heading transition-colors self-start sm:self-auto"
-                                    title="How to get Discord Webhook URL"
-                                >
-                                    <span className="font-mono text-xs border border-accent-primary/50 rounded px-1.5 py-0.5 hover:border-accent-primary">Setup Guide</span>
-                                </button>
+                                <Field id="fcb_api_key" type="password" onClear={() => clearSecret("fcb_api_key")} label="FreeCaptcha API key" value={formData.fcb_api_key || ""} onChange={handleInputChange} placeholder="FreeCaptcha API key" />
                             </div>
-                            <div className="mt-3">
-                                <InputField
-                                    label="Discord Webhook URL"
-                                    id="discord_webhook"
-                                    value={formData.discord_webhook || ''}
-                                    onChange={handleInputChange}
-                                    placeholder="https://discord.com/api/webhooks/..."
-                                />
+                            <div className="space-y-3 rounded border border-accent-primary/10 bg-background-primary/25 p-3">
+                                <div className="flex items-center justify-between gap-3">
+                                    <div>
+                                        <div className="font-body text-sm font-semibold text-text-primary">NopeCHA</div>
+                                        <p className="text-xs text-text-secondary">Backup solver for stubborn CAPTCHA runs.</p>
+                                    </div>
+                                    <button type="button" onClick={() => setTutorialTopic("nopecha")} className="font-mono text-xs text-accent-primary hover:text-text-heading">
+                                        Guide
+                                    </button>
+                                </div>
+                                <Field id="nopecha_api_key" type="password" onClear={() => clearSecret("nopecha_api_key")} label="NopeCHA API key" value={formData.nopecha_api_key || ""} onChange={handleInputChange} placeholder="NopeCHA API key" />
                             </div>
                         </div>
+                    )}
+                </SettingCard>
 
-                        {/* Telegram Section */}
-                        <div className="border border-accent-primary/20 rounded p-3 sm:p-4 bg-background-secondary/10">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
-                                <div className="flex items-center gap-3 flex-1">
-                                    <div className="w-6 h-6 sm:w-8 sm:h-8 bg-[#0088CC] rounded flex items-center justify-center flex-shrink-0">
-                                        <svg className="w-3 h-3 sm:w-4 sm:h-4 text-white" fill="currentColor" viewBox="0 0 24 24">
-                                            <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
-                                        </svg>
+                <div className="grid gap-5 lg:grid-cols-2">
+                    <SettingCard title="Notification Channels" subtitle="Pick where alerts should land. Discord stays active when a webhook is present." icon={Bell}>
+                        <div className="space-y-3">
+                            <ToggleRow
+                                label="Email"
+                                description="Send academic alerts to your account email."
+                                checked={Boolean(formData.notify_via_email)}
+                                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, notify_via_email: checked }))}
+                                icon={Mail}
+                            />
+                            <div className="rounded border border-accent-primary/10 bg-background-primary/35 p-3">
+                                <div className="mb-3 flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                        <MessageCircle size={17} className="text-accent-primary" />
+                                        <div>
+                                            <div className="font-body text-sm font-semibold text-text-primary">Discord</div>
+                                            <div className="font-body text-xs text-text-secondary">Rich embeds through a webhook.</div>
+                                        </div>
                                     </div>
-                                    <div className="flex-1">
-                                        <h3 className="font-semibold text-text-primary text-sm sm:text-base">Telegram Notifications</h3>
-                                        <p className="text-xs text-text-secondary">Instant mobile alerts via Telegram bot</p>
+                                    <button type="button" onClick={() => setTutorialTopic("discord")} className="font-mono text-xs text-accent-primary hover:text-text-heading">
+                                        Guide
+                                    </button>
+                                </div>
+                                <Field id="discord_webhook" type="password" onClear={() => clearSecret("discord_webhook")} label="Webhook URL" value={formData.discord_webhook || ""} onChange={handleInputChange} placeholder="https://discord.com/api/webhooks/..." />
+                            </div>
+                            <ToggleRow
+                                label="Telegram"
+                                description="Instant mobile pings through UniSharkBot."
+                                checked={Boolean(formData.notify_via_telegram)}
+                                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, notify_via_telegram: checked }))}
+                                icon={Send}
+                            />
+                            {formData.notify_via_telegram && (
+                                <div className="space-y-2">
+                                    <Field id="telegram_chat_id" label="Telegram Chat ID" value={formData.telegram_chat_id || ""} onChange={handleInputChange} placeholder="123456789" />
+                                    <div className="rounded border border-accent-primary/10 bg-background-primary/35 p-3 font-body text-xs leading-relaxed text-text-secondary">
+                                        Open{" "}
+                                        <a
+                                            href="https://t.me/UniSharkBot"
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="font-semibold text-accent-primary underline underline-offset-2 hover:text-text-heading"
+                                        >
+                                            @UniSharkBot
+                                        </a>
+                                        , send <code className="rounded bg-background-secondary px-1 text-accent-primary">/start</code>, then use the Chat ID it gives you here.
                                     </div>
                                 </div>
-                                <div className="relative">
-                                    <Switch
-                                        id="notify_via_telegram"
-                                        checked={formData.notify_via_telegram || false}
-                                        onCheckedChange={(checked) => setFormData(prev => ({ ...prev, notify_via_telegram: checked }))}
-                                        className="data-[state=checked]:bg-accent-primary data-[state=unchecked]:bg-background-secondary border-2 data-[state=checked]:border-accent-primary data-[state=unchecked]:border-text-secondary/30"
-                                    />
-                                </div>
-                            </div>
-                            <div className="space-y-2">
-                                <InputField
-                                    label="Telegram Chat ID"
-                                    id="telegram_chat_id"
-                                    value={formData.telegram_chat_id || ''}
-                                    onChange={handleInputChange}
-                                    placeholder="Your Telegram Chat ID (e.g., 123456789)"
-                                />
-                                <div className="text-xs text-text-secondary bg-background-secondary/30 rounded p-2">
-                                    <svg className="w-3 h-3 inline mr-1" fill="currentColor" viewBox="0 0 24 24">
-                                        <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
-                                    </svg>
-                                    To get your Chat ID: Message <a href="https://t.me/UniSharkBot" target="_blank" className="text-accent-primary underline font-semibold">@UniSharkBot</a> and type <code className="bg-background-secondary px-1 rounded">/start</code>
-                                </div>
-                            </div>
+                            )}
                         </div>
-                    </div>
-                </Card>
+                    </SettingCard>
 
-                <Card className="relative overflow-hidden p-3 sm:p-4 md:p-6">
-                    {/* Corner brackets - hidden on mobile */}
-                    <div className="hidden sm:block absolute top-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="absolute top-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-t-2 border-accent-primary opacity-30"></div>
-                    <div className="absolute bottom-2 left-2 w-3 h-3 md:w-4 md:h-4 border-l-2 border-b-2 border-accent-primary opacity-30"></div>
-                    <div className="absolute bottom-2 right-2 w-3 h-3 md:w-4 md:h-4 border-r-2 border-b-2 border-accent-primary opacity-30"></div>
-
-                    <h2 className="font-heading text-base md:text-lg text-accent-primary mb-3 md:mb-4 animate-flicker"
-                        style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-                        {`> AUTOMATION_SETTINGS`}
-                    </h2>
-                    <div className="bg-background-secondary/20 border border-accent-primary/20 rounded p-3 mb-4">
-                        <p className="text-sm text-text-secondary">
-                            Configure how often UniShark automatically checks DULMS for new content and when to send deadline reminders.
-                        </p>
-                    </div>
-
-                    <div className="space-y-6">
-                        {/* Automated Scanning Section */}
-                        <div className="border border-accent-primary/20 rounded p-4 bg-background-secondary/10">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-                                <div>
-                                    <h3 className="font-semibold text-text-primary flex items-center gap-2">
-                                        <span className="text-accent-primary">🤖</span>
-                                        Automated DULMS Scanning
-                                    </h3>
-                                    <p className="text-xs text-text-secondary mt-1">
-                                        Automatically check DULMS for new assignments, quizzes, grades, and announcements
-                                    </p>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                    <span className="font-mono text-xs text-text-secondary px-2 py-1 rounded bg-background-secondary">
-                                        {formData.is_automation_active ? '🟢 ACTIVE' : '🔴 DISABLED'}
-                                    </span>
-                                    <Switch
-                                        id="automation-switch"
-                                        checked={formData.is_automation_active || false}
-                                        onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_automation_active: checked }))}
-                                        className="data-[state=checked]:bg-accent-primary data-[state=unchecked]:bg-background-secondary border-2 data-[state=checked]:border-accent-primary data-[state=unchecked]:border-text-secondary/30"
-                                    />
-                                </div>
-                            </div>
-
+                    <SettingCard title="Automation" subtitle="Control recurring hunts and deadline reminders without browser dropdowns." icon={Bot}>
+                        <div className="space-y-4">
+                            <ToggleRow
+                                label="Automated DULMS Scanning"
+                                description="Let UniShark check for new targets on a schedule."
+                                checked={Boolean(formData.is_automation_active)}
+                                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, is_automation_active: checked }))}
+                                icon={Radar}
+                            />
                             {formData.is_automation_active && (
-                                <div className="space-y-4">
-                                    <div className="bg-background-secondary/30 rounded p-3">
-                                        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                                            <label className="text-sm font-medium text-text-primary min-w-fit">
-                                                Scan Frequency:
-                                            </label>
-                                            <Select
-                                                value={String(formData.check_interval_hours || 4)}
-                                                onValueChange={(value) => setFormData(prev => ({ ...prev, check_interval_hours: Number(value) }))}
-                                            >
-                                                <SelectTrigger className="w-full sm:w-auto min-w-[200px] border-2 border-accent-primary/30 bg-background-secondary hover:border-accent-primary focus:border-accent-primary data-[state=open]:border-accent-primary">
-                                                    <SelectValue placeholder="Select frequency" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="2">Every 2 Hours</SelectItem>
-                                                    <SelectItem value="3">Every 3 Hours</SelectItem>
-                                                    <SelectItem value="4">Every 4 Hours (Recommended)</SelectItem>
-                                                    <SelectItem value="6">Every 6 Hours</SelectItem>
-                                                    <SelectItem value="8">Every 8 Hours</SelectItem>
-                                                    <SelectItem value="12">Every 12 Hours</SelectItem>
-                                                    <SelectItem value="24">Once Daily</SelectItem>
-                                                    <SelectItem value="48">Every 2 Days</SelectItem>
-                                                    <SelectItem value="72">Every 3 Days</SelectItem>
-                                                    <SelectItem value="168">Once Weekly (Low frequency)</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="mt-2 text-xs text-text-secondary">
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                <div>• <strong>High frequency (1-4 hours):</strong> Best for active students</div>
-                                                <div>• <strong>Medium frequency (6-12 hours):</strong> Balanced approach</div>
-                                                <div>• <strong>Low frequency (24+ hours):</strong> Minimal resource usage</div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {!formData.is_automation_active && (
-                                <div className="text-xs text-text-secondary bg-background-secondary/30 rounded p-2">
-                                    ℹ️ When disabled, you'll need to manually check for updates using the dashboard scan button
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Deadline Reminders Section */}
-                        <div className="border border-accent-primary/20 rounded p-4 bg-background-secondary/10">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                                 <div>
-                                    <h3 className="font-semibold text-text-primary flex items-center gap-2">
-                                        <span className="text-accent-primary">⏰</span>
-                                        Deadline Reminders
-                                    </h3>
-                                    <p className="text-xs text-text-secondary mt-1">
-                                        Get notified before assignment and quiz deadlines via your enabled notification channels
-                                    </p>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                    <span className="font-mono text-xs text-text-secondary px-2 py-1 rounded bg-background-secondary">
-                                        {formData.deadline_notifications ? '🟢 ENABLED' : '🔴 DISABLED'}
-                                    </span>
-                                    <Switch
-                                        id="deadline_notifications"
-                                        checked={formData.deadline_notifications || false}
-                                        onCheckedChange={(checked) => setFormData(prev => ({ ...prev, deadline_notifications: checked }))}
-                                        className="data-[state=checked]:bg-accent-primary data-[state=unchecked]:bg-background-secondary border-2 data-[state=checked]:border-accent-primary data-[state=unchecked]:border-text-secondary/30"
+                                    <div className="mb-2 font-body text-xs uppercase tracking-wide text-text-secondary">Scan Frequency</div>
+                                    <SegmentedNumber
+                                        value={formData.check_interval_hours ?? 4}
+                                        options={scanIntervals}
+                                        onChange={(value) => setFormData((prev) => ({ ...prev, check_interval_hours: value }))}
                                     />
                                 </div>
-                            </div>
-
-                            {formData.deadline_notifications && (
-                                <div className="space-y-3">
-                                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                                        <label className="text-sm font-medium text-text-primary min-w-fit">
-                                            Remind me:
-                                        </label>
-                                        <div className="flex items-center gap-2">
-                                            <input
-                                                type="number"
-                                                id="deadline_reminder_hours"
-                                                value={formData.deadline_reminder_hours || 24}
-                                                onChange={handleInputChange}
-                                                min="0"
-                                                max="168"
-                                                className="w-20 px-2 py-1 text-sm bg-background-secondary border border-accent-primary/20 rounded focus:border-accent-primary focus:outline-none"
-                                            />
-                                            <span className="text-sm text-text-secondary">hours before deadline</span>
-                                        </div>
-                                    </div>
-
-                                    <div className="text-xs text-text-secondary bg-background-secondary/30 rounded p-2">
-                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                            <div>• <strong>6-12 hours:</strong> Last-minute alerts</div>
-                                            <div>• <strong>24 hours:</strong> Standard reminder</div>
-                                            <div>• <strong>48-72 hours:</strong> Early planning</div>
-                                        </div>
-                                        <div className="mt-2 pt-2 border-t border-accent-primary/10">
-                                            💡 <strong>Tip:</strong> Set to 0 to disable deadline reminders completely
-                                        </div>
-                                    </div>
-                                </div>
                             )}
-
-                            {!formData.deadline_notifications && (
-                                <div className="text-xs text-text-secondary bg-background-secondary/30 rounded p-2">
-                                    ℹ️ Enable deadline reminders to get notified about upcoming assignment and quiz deadlines
-                                </div>
+                            <ToggleRow
+                                label="Deadline Reminders"
+                                description="Warn you before assignments and quizzes close."
+                                checked={Boolean(formData.deadline_notifications)}
+                                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, deadline_notifications: checked }))}
+                                icon={Clock}
+                            />
+                            {formData.deadline_notifications && (
+                                <Field
+                                    id="deadline_reminder_hours"
+                                    label="Hours Before Deadline"
+                                    type="number"
+                                    value={formData.deadline_reminder_hours || 24}
+                                    onChange={handleInputChange}
+                                    placeholder="24"
+                                />
                             )}
                         </div>
+                    </SettingCard>
+                </div>
+
+                <SettingCard title="Shark Personality Protocol" subtitle="Tune the notification voice used across Telegram alerts, bot replies, and hunt updates." icon={Sparkles}>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {personalities.map((item) => {
+                            const Icon = item.icon;
+                            const active = personality === item.value;
+                            return (
+                                <button
+                                    key={item.value}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => setPersonality(item.value)}
+                                    className={[
+                                        "min-h-[148px] rounded border p-3 text-left transition",
+                                        active
+                                            ? "border-accent-primary bg-accent-primary/15 shadow-glow-primary"
+                                            : "border-accent-primary/15 bg-background-primary/35 hover:border-accent-primary/60",
+                                    ].join(" ")}
+                                >
+                                    <Icon size={18} className="mb-3 text-accent-primary" />
+                                    <div className="font-body text-sm font-semibold text-text-primary">{item.label}</div>
+                                    <p className="mt-1 font-body text-xs leading-relaxed text-text-secondary">{item.description}</p>
+                                    <div className="mt-3 rounded border border-accent-primary/10 bg-background-primary/40 px-2 py-1 font-mono text-[10px] uppercase leading-relaxed text-accent-primary/90">
+                                        {item.vibe}
+                                    </div>
+                                </button>
+                            );
+                        })}
                     </div>
-                </Card>
+                    <div className="hud-card relative mt-4 p-4" aria-live="polite">
+                        <h3 className="mb-3 font-body text-sm text-accent-primary">Telegram alert preview</h3>
+                        <p className="whitespace-pre-wrap break-words font-body text-sm text-text-primary">{alertPreviews[personality]}</p>
+                    </div>
+                </SettingCard>
 
-                <div className="flex justify-center">
-                    <div className="relative">
-                        {/* Corner brackets around button */}
-                        <div className="absolute -top-2 -left-2 w-4 h-4 border-l-2 border-t-2 border-accent-primary"></div>
-                        <div className="absolute -top-2 -right-2 w-4 h-4 border-r-2 border-t-2 border-accent-primary"></div>
-                        <div className="absolute -bottom-2 -left-2 w-4 h-4 border-l-2 border-b-2 border-accent-primary"></div>
-                        <div className="absolute -bottom-2 -right-2 w-4 h-4 border-r-2 border-b-2 border-accent-primary"></div>
-
-                        <Button type="submit" disabled={isUpdating} className="px-8 py-3 font-heading">
-                            {isUpdating ? '> DEPLOYING_CONFIG...' : '> DEPLOY_CONFIG'}
+                <div className="sticky bottom-3 z-20 rounded border border-accent-primary/15 bg-background-secondary/90 p-3 backdrop-blur">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="font-body text-xs text-text-secondary">
+                            {saveStage || "Saving verifies login, launches the first hunt, then opens the dashboard."}
+                        </div>
+                        <Button type="submit" disabled={isUpdating || Boolean(saveStage)} className="px-6 py-3 font-heading">
+                            {saveStage ? "> WORKING..." : "> SAVE_AND_HUNT"}
                         </Button>
                     </div>
                 </div>
 
-                {/* Tutorial Modal */}
-                <TutorialModal
-                    isOpen={!!tutorialTopic}
-                    onClose={closeTutorial}
-                    topic={tutorialTopic}
-                />
+                <TutorialModal isOpen={!!tutorialTopic} onClose={() => setTutorialTopic(null)} topic={tutorialTopic} />
             </form>
         </div>
     );

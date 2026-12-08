@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss'
+import textShadow from 'tailwindcss-textshadow'
 
 const config: Config = {
   content: [
@@ -20,10 +21,25 @@ const config: Config = {
         'state-warning': '#FF9100',
         'state-error': '#F44336',
         'state-disabled': '#4A4A4D',
+        landing: {
+          bg: '#07090D',
+          'bg-deep': '#03060A',
+          cyan: '#89DDFF',
+          'cyan-hard': '#48C8EF',
+          green: '#8CFF37',
+          yellow: '#FFB020',
+          red: '#FF6B6B',
+          orange: '#FF9D00',
+          muted: '#8D95AA',
+          bright: '#F5F8FF',
+          soft: '#C2CEDE',
+        },
       },
       fontFamily: {
-        heading: ['"Press Start 2P"', '"VT323"', 'monospace'],
-        body: ['"Fira Code"', '"Roboto Mono"', 'monospace'],
+        heading: ['var(--font-press-start)', 'var(--font-vt323)', 'monospace'],
+        body: ['var(--font-fira-code)', '"Roboto Mono"', 'monospace'],
+        px: ['var(--font-vt323)', '"Courier New"', 'monospace'],
+        tech: ['var(--font-share-tech)', '"Courier New"', 'monospace'],
       },
       boxShadow: {
         'glow-primary': '0 0 12px rgba(137, 221, 255, 0.4)',
@@ -57,7 +73,7 @@ const config: Config = {
     },
   },
   plugins: [
-    require('tailwindcss-textshadow')
+    textShadow
   ],
 }
 

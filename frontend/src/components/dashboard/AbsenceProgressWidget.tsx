@@ -3,10 +3,11 @@
 import React, { useMemo } from "react";
 import { Card } from "@/components/ui/Card";
 import Link from "next/link";
+import { ABSENCE_LIMIT as maxAbsences, getAbsenceRisk, type CourseAbsence } from "@/lib/absence-risk";
 import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
 
 interface AbsenceProgressWidgetProps {
-  absences?: any[];
+  absences?: CourseAbsence[];
   isScanning?: boolean;
 }
 
@@ -21,21 +22,19 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
   }, [allHistoryData, absences]);
 
   // Calculate total absences and percentage
-  const totalAbsences = allAbsences.length;
-  const maxAbsences = 6; // University limit before failure
-  const absencePercentage = Math.min((totalAbsences / maxAbsences) * 100, 100);
-  const skipsRemaining = Math.max(maxAbsences - totalAbsences, 0);
+  const { maxPerCourseAbsences, skipsRemaining } = useMemo(() => getAbsenceRisk(allAbsences), [allAbsences]);
+  const absencePercentage = Math.min((maxPerCourseAbsences / maxAbsences) * 100, 100);
 
   // Determine status color based on absence count
   const getStatusColor = () => {
-    if (totalAbsences >= maxAbsences) return 'text-state-error';
-    if (totalAbsences >= 4) return 'text-state-warning';
+    if (maxPerCourseAbsences >= maxAbsences) return 'text-state-error';
+    if (maxPerCourseAbsences >= 4) return 'text-state-warning';
     return 'text-state-success';
   };
 
   const getStatusLabel = () => {
-    if (totalAbsences >= maxAbsences) return 'CRITICAL';
-    if (totalAbsences >= 4) return 'WARNING';
+    if (maxPerCourseAbsences >= maxAbsences) return 'CRITICAL';
+    if (maxPerCourseAbsences >= 4) return 'WARNING';
     return 'SAFE';
   };
 
@@ -60,7 +59,7 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
               ⚠️
             </span>
             <h3 className="font-body font-bold text-base text-text-primary">
-              // ABSENCE TRACKER
+              {"// ABSENCE TRACKER"}
             </h3>
           </div>
 
@@ -89,14 +88,14 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
                   className={`transition-all duration-1000 ${
-                    totalAbsences >= maxAbsences ? 'text-state-error' :
-                    totalAbsences >= 4 ? 'text-state-warning' :
+                    maxPerCourseAbsences >= maxAbsences ? 'text-state-error' :
+                    maxPerCourseAbsences >= 4 ? 'text-state-warning' :
                     'text-state-success'
                   }`}
                   style={{
                     filter: `drop-shadow(0 0 8px ${
-                      totalAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' :
-                      totalAbsences >= 4 ? 'rgba(255, 145, 0, 0.6)' :
+                      maxPerCourseAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' :
+                      maxPerCourseAbsences >= 4 ? 'rgba(255, 145, 0, 0.6)' :
                       'rgba(195, 232, 141, 0.6)'
                     })`
                   }}
@@ -109,13 +108,13 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
                   className={`font-mono text-3xl font-bold ${getStatusColor()}`}
                   style={{
                     textShadow: `0 0 8px ${
-                      totalAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' :
-                      totalAbsences >= 4 ? 'rgba(255, 145, 0, 0.6)' :
+                      maxPerCourseAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' :
+                      maxPerCourseAbsences >= 4 ? 'rgba(255, 145, 0, 0.6)' :
                       'rgba(195, 232, 141, 0.6)'
                     }`
                   }}
                 >
-                  {totalAbsences}
+                  {maxPerCourseAbsences}
                 </span>
                 <span className="font-mono text-xs text-text-secondary">
                   / {maxAbsences}
@@ -145,10 +144,11 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
             </div>
 
             {/* Warning message */}
-            {totalAbsences >= 4 && (
+            <p className="text-xs text-text-secondary">Highest course count · {allAbsences.length} recorded total</p>
+            {maxPerCourseAbsences >= 4 && (
               <div className="mt-3 p-2 bg-state-error/10 border border-state-error/30 rounded">
                 <p className="font-mono text-xs text-state-error text-center">
-                  {totalAbsences >= maxAbsences 
+                  {maxPerCourseAbsences >= maxAbsences
                     ? '🚨 FAILURE LIMIT REACHED' 
                     : '⚠️ APPROACHING LIMIT'}
                 </p>
@@ -169,15 +169,15 @@ export default function AbsenceProgressWidget({ absences = [], isScanning }: Abs
           </div>
 
           {/* Priority indicator */}
-          {totalAbsences >= 4 && (
+          {maxPerCourseAbsences >= 4 && (
             <div className="absolute top-2 right-8">
               <div
                 className={`w-2 h-2 rounded-full ${
-                  totalAbsences >= maxAbsences ? 'bg-state-error animate-glow' : 'bg-state-warning'
+                  maxPerCourseAbsences >= maxAbsences ? 'bg-state-error animate-glow' : 'bg-state-warning'
                 } animate-pulse`}
                 style={{
                   boxShadow: `0 0 6px ${
-                    totalAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' : 'rgba(255, 145, 0, 0.6)'
+                    maxPerCourseAbsences >= maxAbsences ? 'rgba(244, 67, 54, 0.6)' : 'rgba(255, 145, 0, 0.6)'
                   }`
                 }}
               />

@@ -1,13 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { CalendarGrid, CalendarNavigation, formatDateKey, isSameDay } from "@/components/ui/CalendarGrid";
 import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
-import { filterUpcomingTargets } from "@/lib/data-processing";
+import { calculateTimeRemaining, filterUpcomingTargets } from "@/lib/data-processing";
 import Link from "next/link";
-import { addDays, format, parseISO } from "date-fns";
-import type { UpcomingTarget } from "@/lib/data-processing";
+import { addDays, format, parseISO, startOfDay } from "date-fns";
 
 type EventType = "deadline" | "exam" | "quiz";
 
@@ -36,7 +35,7 @@ function parseFlexibleDate(dateStr: string): Date | null {
 
 export default function CalendarPage() {
   const { data: allHistoryData } = useAllHistoryData();
-  const today = new Date();
+  const today = startOfDay(new Date());
   const [selectedDate, setSelectedDate] = useState<Date>(today);
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date(today.getFullYear(), today.getMonth(), 1));
 
@@ -54,7 +53,7 @@ export default function CalendarPage() {
 
   const allTargets = useMemo(() => {
     if (!comprehensiveData) return [];
-    return filterUpcomingTargets(comprehensiveData, null, 365);
+    return filterUpcomingTargets(comprehensiveData, null, Infinity, Infinity, true);
   }, [comprehensiveData]);
 
   // Build event map: dateKey -> { types: Set }
@@ -62,7 +61,7 @@ export default function CalendarPage() {
     const map: Record<string, { types: Set<string> }> = {};
     allTargets.forEach((target) => {
       if (!target.dueDate) return;
-      const date = parseFlexibleDate(target.dueDate);
+      const date = parseFlexibleDate(target.dueAt ?? target.dueDate);
       if (!date) return;
       const key = formatDateKey(date);
       if (!map[key]) map[key] = { types: new Set() };
@@ -79,9 +78,9 @@ export default function CalendarPage() {
     const endDate = addDays(selectedDate, 7);
     return allTargets.filter((target) => {
       if (!target.dueDate) return false;
-      const due = parseFlexibleDate(target.dueDate);
+      const due = parseFlexibleDate(target.dueAt ?? target.dueDate);
       if (!due) return false;
-      return due >= selectedDate && due <= endDate;
+      return due >= selectedDate && due < endDate;
     });
   }, [allTargets, selectedDate]);
 
@@ -89,29 +88,34 @@ export default function CalendarPage() {
     if (!dueDate) return "text-text-secondary";
     const deadline = parseFlexibleDate(dueDate);
     if (!deadline) return "text-text-secondary";
-    const diffMs = deadline.getTime() - new Date().getTime();
+    const diffMs = deadline.getTime() - selectedDate.getTime();
     const oneDayMs = 24 * 60 * 60 * 1000;
     if (diffMs <= oneDayMs) return "text-state-error";
     if (diffMs <= 2 * oneDayMs) return "text-state-warning";
     return "text-state-success";
   };
 
+  const getTimeRemaining = (dueDate?: string) => {
+    if (!dueDate) return "—";
+    return calculateTimeRemaining(dueDate, selectedDate);
+  };
+
   const isToday = isSameDay(selectedDate, today);
   const getTypeIcon = (type: string) => (type === "quiz" ? "Q" : "A");
 
-  const goToPrevMonth = () => {
-    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
-  };
+  const goToPrevMonth = useCallback(() => {
+    setCurrentMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
+  }, []);
 
-  const goToNextMonth = () => {
-    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
-  };
+  const goToNextMonth = useCallback(() => {
+    setCurrentMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
+  }, []);
 
-  const goToToday = () => {
-    const now = new Date();
+  const goToToday = useCallback(() => {
+    const now = startOfDay(new Date());
     setSelectedDate(now);
     setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
-  };
+  }, []);
 
   return (
     <div className="min-h-screen grid-background relative">
@@ -132,7 +136,7 @@ export default function CalendarPage() {
               className="font-heading text-xl md:text-2xl text-text-heading"
               style={{ textShadow: "0 0 8px rgba(255, 255, 255, 0.3)" }}
             >
-              // TACTICAL CALENDAR
+              {"// TACTICAL CALENDAR"}
             </h1>
             <Link
               href="/dashboard"
@@ -167,9 +171,11 @@ export default function CalendarPage() {
                 currentMonth={currentMonth}
                 selectedDate={selectedDate}
                 onSelect={(date) => {
-                  setSelectedDate(date);
-                  // If navigating to a date in a different month, update the visible month
-                  if (date.getMonth() !== currentMonth.getMonth() || date.getFullYear() !== currentMonth.getFullYear()) {
+                  setSelectedDate(startOfDay(date));
+                  if (
+                    date.getMonth() !== currentMonth.getMonth() ||
+                    date.getFullYear() !== currentMonth.getFullYear()
+                  ) {
                     setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
                   }
                 }}
@@ -213,7 +219,7 @@ export default function CalendarPage() {
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="font-body font-bold text-base text-text-primary">
-                    // NEXT 7 DAYS
+                    {"// NEXT 7 DAYS"}
                   </h3>
                   <p className="font-mono text-xs text-text-secondary mt-0.5">
                     {format(selectedDate, "MMM d")} → {format(addDays(selectedDate, 6), "MMM d, yyyy")}
@@ -244,7 +250,7 @@ export default function CalendarPage() {
                   </div>
                 ) : (
                   weekTargets.map((target, index) => {
-                    const dueDate = target.dueDate ? parseFlexibleDate(target.dueDate) : null;
+                    const dueDate = target.dueDate ? parseFlexibleDate(target.dueAt ?? target.dueDate) : null;
                     const isDeadline = target.type === "assignment";
                     const eventInfo = EVENT_COLORS[isDeadline ? "deadline" : "quiz"];
 
@@ -254,7 +260,7 @@ export default function CalendarPage() {
                         className="p-3 rounded transition-all duration-300 hover:translate-x-1"
                         style={{
                           borderLeft: `3px solid ${eventInfo.glow}`,
-                          background: `${eventInfo.glow.replace("0.8", "0.05")}`,
+                          background: `${eventInfo.glow.replace(/, [\d.]+\)$/, ", 0.05)")}`,
                         }}
                       >
                         <div className="flex items-start gap-3">
@@ -270,11 +276,11 @@ export default function CalendarPage() {
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1 flex-wrap">
-                              <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueDate)}`}>
+                              <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueAt ?? target.dueDate)}`}>
                                 {getTypeIcon(target.type)}:
                               </span>
-                              <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueDate)}`}>
-                                {target.timeRemaining}
+                              <span className={`font-mono text-xs font-bold ${getUrgencyColor(target.dueAt ?? target.dueDate)}`}>
+                                {getTimeRemaining(target.dueAt ?? target.dueDate)}
                               </span>
                               {isDeadline && (
                                 <span

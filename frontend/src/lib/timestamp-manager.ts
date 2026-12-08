@@ -306,9 +306,6 @@ export class TimestampManager {
    */
   getLogTimestamp(includeMilliseconds: boolean = false): string {
     const now = new Date();
-    const format = includeMilliseconds ? 
-      'YYYY-MM-DD HH:mm:ss.SSS' : 
-      'YYYY-MM-DD HH:mm:ss';
     
     const year = now.getFullYear();
     const month = String(now.getMonth() + 1).padStart(2, '0');

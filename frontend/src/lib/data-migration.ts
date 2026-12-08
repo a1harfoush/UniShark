@@ -252,7 +252,6 @@ export class DataMigrationManager {
    */
   async createPreMigrationBackup(): Promise<boolean> {
     try {
-      const data = this.storageManager.getEnhancedData();
       return this.storageManager.createBackup();
     } catch (error) {
       console.error('Failed to create pre-migration backup:', error);

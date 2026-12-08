@@ -1,6 +1,8 @@
 // /frontend/src/components/history/ScrapeHistoryLog.tsx
 "use client";
 
+import { useState } from "react";
+import toast from "react-hot-toast";
 import { Card } from "@/components/ui/Card";
 import { useHistoryList, HistoryItem } from "@/lib/hooks/useHistoryData";
 import { useDashboard } from "@/lib/context/DashboardContext";
@@ -14,6 +16,9 @@ export default function ScrapeHistoryLog({ onViewDetails }: ScrapeHistoryLogProp
     const { data: history, isLoading, isError, error } = useHistoryList();
     const { isScanning } = useDashboard();
     const { getToken } = useAuth();
+
+    const [loadingId, setLoadingId] = useState<string | null>(null);
+    const [detailsError, setDetailsError] = useState("");
 
     if (isLoading) {
         return (
@@ -60,10 +65,12 @@ export default function ScrapeHistoryLog({ onViewDetails }: ScrapeHistoryLogProp
     }
 
     const handleViewDetails = async (item: HistoryItem) => {
+        setLoadingId(item.id);
+        setDetailsError("");
         try {
             // Fetch the detailed data for this scrape
             const token = await getToken();
-            const response = await fetch(`/api/history/${item.id}`, {
+            const response = await fetch(`/api/history/${encodeURIComponent(item.id)}`, {
                 headers: {
                     'Authorization': `Bearer ${token}`
                 }
@@ -78,8 +85,12 @@ export default function ScrapeHistoryLog({ onViewDetails }: ScrapeHistoryLogProp
             
             // Smooth scroll to top
             window.scrollTo({ top: 0, behavior: 'smooth' });
-        } catch (error) {
-            console.error('Error fetching scrape details:', error);
+        } catch {
+            const message = 'Could not load mission details. Try again.';
+            setDetailsError(message);
+            toast.error(message);
+        } finally {
+            setLoadingId(null);
         }
     };
 
@@ -96,6 +107,7 @@ export default function ScrapeHistoryLog({ onViewDetails }: ScrapeHistoryLogProp
                 {`> MISSION_LOG_ARCHIVE`}
             </h3>
 
+            {detailsError && <p role="alert" className="mb-3 text-sm text-state-error">{detailsError}</p>}
             <div className="font-mono text-xs md:text-sm space-y-3 max-h-80 md:max-h-96 overflow-y-auto">
                 {/* Current scan indicator */}
                 {isScanning && (
@@ -132,10 +144,13 @@ export default function ScrapeHistoryLog({ onViewDetails }: ScrapeHistoryLogProp
                                     <span className="text-text-primary text-xs sm:text-sm flex-1">{logText}</span>
                                     {item.status === 'success' && (
                                         <button 
+                                            type="button"
+                                            disabled={loadingId !== null}
+                                            aria-busy={loadingId === item.id}
                                             onClick={() => handleViewDetails(item)}
                                             className="text-accent-primary hover:text-text-heading focus:text-text-heading transition-colors font-bold text-xs sm:text-sm group self-start sm:self-auto"
                                         >
-                                            <span className="group-hover:animate-pulse">{'>'} VIEW_DETAILS</span>
+                                            <span className="group-hover:animate-pulse">{loadingId === item.id ? '> LOADING_DETAILS' : '> VIEW_DETAILS'}</span>
                                         </button>
                                     )}
                                 </div>

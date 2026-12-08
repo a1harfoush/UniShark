@@ -18,6 +18,7 @@ export interface UpcomingTarget {
   name: string;
   course: string;
   dueDate?: string;
+  dueAt?: string;
   timeRemaining: string;
   urgencyLevel: 'critical' | 'warning' | 'normal';
 }
@@ -59,11 +60,14 @@ export const extractAllCourses = (data: any): string[] => {
   }
 
   // From quizzes
+  if (Array.isArray(data.quizzes)) {
+    data.quizzes.forEach((q: any) => q?.course && courses.add(q.course));
+  }
   if (data.quizzes?.quizzes_with_results) {
-    data.quizzes.quizzes_with_results.forEach((q: any) => q.course && courses.add(q.course));
+    data.quizzes.quizzes_with_results.forEach((q: any) => q?.course && courses.add(q.course));
   }
   if (data.quizzes?.quizzes_without_results) {
-    data.quizzes.quizzes_without_results.forEach((q: any) => q.course && courses.add(q.course));
+    data.quizzes.quizzes_without_results.forEach((q: any) => q?.course && courses.add(q.course));
   }
   if (data.quizzes?.courses_found_on_page) {
     data.quizzes.courses_found_on_page.forEach((course: string) => courses.add(course));
@@ -71,7 +75,7 @@ export const extractAllCourses = (data: any): string[] => {
 
   // From assignments
   if (data.assignments?.assignments) {
-    data.assignments.assignments.forEach((a: any) => a.course && courses.add(a.course));
+    data.assignments.assignments.forEach((a: any) => a?.course && courses.add(a.course));
   }
   if (data.assignments?.courses_found_on_page) {
     data.assignments.courses_found_on_page.forEach((course: string) => courses.add(course));
@@ -89,7 +93,7 @@ export const extractAllCourses = (data: any): string[] => {
 
   // From absences
   if (data.absences?.absences) {
-    data.absences.absences.forEach((a: any) => a.course && courses.add(a.course));
+    data.absences.absences.forEach((a: any) => a?.course && courses.add(a.course));
   }
 
   return Array.from(courses).filter(name => name && name !== "Unknown Course");
@@ -291,33 +295,42 @@ export const calculateNotificationPriority = (item: any, type: string): 'high' |
  * @returns Array of processed notifications
  */
 export const transformScrapedDataToNotifications = (localData: any, dashboardData: any): ProcessedNotification[] => {
+  const scrape = dashboardData?.last_scrape?.scraped_data ?? dashboardData?.last_scrape;
   const notifications: ProcessedNotification[] = [];
 
   if (!localData && !dashboardData) return notifications;
 
   // Process absences - prioritize dashboard data (most recent) to avoid duplicates
-  const absences = dashboardData?.last_scrape?.absences?.absences || localData?.absences || [];
+  const absences = scrape?.absences?.absences || localData?.absences || [];
 
   absences.forEach((absence: any, index: number) => {
-    const sanitized = sanitizeDataForDisplay(absence, ['course', 'date', 'type']);
+    if (!absence) return;
+    const sanitized = sanitizeDataForDisplay({
+      ...absence,
+      course: absence.course || absence.COURSE,
+      date: absence.date || absence.DATE,
+      type: absence.type || absence.TYPE,
+      status: absence.status || absence.STATUS,
+    }, ['course', 'date', 'type']);
     notifications.push({
       id: `absence-${sanitized.course}-${sanitized.date}-${index}`,
       type: 'absence',
       title: `Absence in ${sanitized.course}`,
       course: sanitized.course,
       details: `${sanitized.type} - ${sanitized.status || 'Recorded'}`,
-      timestamp: sanitized.lastUpdated || sanitized.firstSeen || sanitized.date || new Date().toISOString(),
+      timestamp: sanitized.lastUpdated || sanitized.firstSeen || parseFlexibleDate(sanitized.date)?.toISOString() || dashboardData?.last_scrape?.scraped_at || new Date().toISOString(),
       priority: calculateNotificationPriority(sanitized, 'absence'),
       isNew: sanitized.lastUpdated && new Date(sanitized.lastUpdated).getTime() > Date.now() - 24 * 60 * 60 * 1000
     });
   });
 
   // Process assignments - prioritize dashboard data (most recent) to avoid duplicates
-  const assignments = dashboardData?.last_scrape?.assignments?.assignments || localData?.assignments || [];
+  const assignments = scrape?.assignments?.assignments || localData?.assignments || [];
 
   assignments.forEach((assignment: any, index: number) => {
     const sanitized = sanitizeDataForDisplay(assignment, ['name', 'course']);
     // Use processed date fields for better priority calculation
+    if (!assignment) return;
     const dueDate = assignment.closed_at_parsed || assignment.closed_at || assignment.due_date;
     const displayDate = assignment.closed_at_display || assignment.closed_at || assignment.due_date;
     
@@ -351,10 +364,10 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
   let quizzes: any[] = [];
   
   // Get quizzes from dashboard data (new structure)
-  if (dashboardData?.last_scrape?.quizzes) {
+  if (scrape?.quizzes) {
     quizzes = [
-      ...(dashboardData.last_scrape.quizzes.quizzes_with_results || []),
-      ...(dashboardData.last_scrape.quizzes.quizzes_without_results || [])
+      ...(scrape.quizzes.quizzes_with_results || []),
+      ...(scrape.quizzes.quizzes_without_results || [])
     ];
   } else if (localData?.quizzes) {
     // Fallback to local data (flat array structure)
@@ -362,6 +375,7 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
   }
 
   quizzes.forEach((quiz: any, index: number) => {
+    if (!quiz) return;
     const sanitized = sanitizeDataForDisplay(quiz, ['name', 'course']);
     
     // Create a proper timestamp for sorting - use firstSeen/lastUpdated if available, otherwise use quiz date, then current time
@@ -394,7 +408,7 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
   // Process additional gradebook grades as grade notifications so they don't
   // get lost behind the existing quiz-only grade handling.
   const gradeNotifications = dashboardData?.last_scrape
-    ? extractAdditionalGradebookGrades(dashboardData.last_scrape)
+    ? extractAdditionalGradebookGrades(scrape)
     : (localData?.grades || []).filter(
         (grade: any) => String(grade?.type || '').toLowerCase() !== 'quiz'
       );
@@ -418,8 +432,8 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
   // Process courses - handle both comprehensive history data and local data structures
   const courses = [
     ...(localData?.courses || []), // This now includes comprehensive history data
-    ...(dashboardData?.last_scrape?.quizzes?.courses_found_on_page || []),
-    ...(dashboardData?.last_scrape?.assignments?.courses_found_on_page || [])
+    ...(scrape?.quizzes?.courses_found_on_page || []),
+    ...(scrape?.assignments?.courses_found_on_page || [])
   ];
 
   // Get unique courses and take the most recent ones
@@ -456,12 +470,6 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
     })
     .slice(0, 15);
 
-  console.log('[NOTIFICATIONS DEBUG] Sorted notifications:', sortedNotifications.map(n => ({ 
-    type: n.type, 
-    title: n.title, 
-    timestamp: n.timestamp,
-    parsedTime: new Date(n.timestamp).toISOString()
-  })));
 
   return sortedNotifications;
 };
@@ -471,11 +479,11 @@ export const transformScrapedDataToNotifications = (localData: any, dashboardDat
  * @param dueDate - Due date string
  * @returns Formatted time remaining string
  */
-export const calculateTimeRemaining = (dueDate: string): string => {
+export const calculateTimeRemaining = (dueDate: string, from?: Date): string => {
   if (!dueDate) return 'No deadline';
 
   try {
-    const now = new Date();
+    const now = from || new Date();
     const deadline = parseFlexibleDate(dueDate);
     if (!deadline) return 'Invalid date';
 
@@ -494,7 +502,7 @@ export const calculateTimeRemaining = (dueDate: string): string => {
     } else {
       return `${minutes}m`;
     }
-  } catch (error) {
+  } catch {
     return 'Invalid date';
   }
 };
@@ -560,9 +568,16 @@ export const parseFlexibleDate = (dateString: string): Date | null => {
       }
     }
 
+    const localDay = dateString.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (localDay) {
+      const [, year, month, day] = localDay;
+      const parsed = new Date(Number(year), Number(month) - 1, Number(day));
+      return parsed.getMonth() === Number(month) - 1 && parsed.getDate() === Number(day) ? parsed : null;
+    }
+
     // Try standard Date parsing
     const standardParsed = new Date(dateString);
-    if (!isNaN(standardParsed.getTime())) return standardParsed;
+    if (!isNaN(standardParsed.getTime()) && Math.abs(standardParsed.getFullYear() - new Date().getFullYear()) <= 10) return standardParsed;
 
     return null;
   } catch (error) {
@@ -650,16 +665,15 @@ export const determineUrgencyLevel = (timeRemaining: number): 'critical' | 'warn
  * @param daysAhead - Number of days to look ahead (default: 7)
  * @returns Array of upcoming targets
  */
-export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAhead: number = 7): UpcomingTarget[] => {
-  console.log('[FILTER START] filterUpcomingTargets called');
+export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAhead = 7, limit = 5, includePast = false): UpcomingTarget[] => {
+  const scrape = dashboardData?.last_scrape?.scraped_data ?? dashboardData?.last_scrape;
   
   const targets: UpcomingTarget[] = [];
   const seenTargets = new Set<string>(); // Track duplicates
 
   // Use dashboard data first (most recent), then fall back to local data
-  const assignments = dashboardData?.last_scrape?.assignments?.assignments || localData?.assignments || [];
+  const assignments = [...(scrape?.assignments?.assignments || []), ...(localData?.assignments || [])];
   
-  console.log('[FILTER START] assignments found:', assignments?.length || 0);
 
   assignments.forEach((assignment: any, index: number) => {
     if (!assignment) return;
@@ -670,6 +684,7 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
     seenTargets.add(uniqueId);
 
     // Prioritize processed date fields from backend
+    if (!assignment) return;
     const dueDate = assignment.closed_at_parsed || assignment.closed_at || assignment.due_date;
     const displayDate = assignment.closed_at_display;
     const relativeTime = assignment.closed_at_relative;
@@ -677,16 +692,8 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
     // Only show future tasks - exclude overdue items from "Upcoming Targets"
     const withinTimeframe = isWithinTimeframe(dueDate, daysAhead);
     const isFutureTask = relativeTime && relativeTime.includes('In');
-    const shouldShow = withinTimeframe || isFutureTask;
+    const shouldShow = includePast || withinTimeframe || isFutureTask;
     
-    // Debug logging to see what's happening
-    console.log(`[FILTER DEBUG] ${assignment.name}:`);
-    console.log(`  dueDate: ${dueDate}`);
-    console.log(`  displayDate: ${displayDate}`);
-    console.log(`  relativeTime: ${relativeTime}`);
-    console.log(`  withinTimeframe: ${withinTimeframe}`);
-    console.log(`  isFutureTask: ${isFutureTask}`);
-    console.log(`  shouldShow: ${shouldShow}`);
     
     if (dueDate && shouldShow) {
       const sanitized = sanitizeDataForDisplay(assignment, ['name', 'course']);
@@ -718,6 +725,7 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
         name: sanitized.name,
         course: sanitized.course,
         dueDate: finalDisplayDate,
+        dueAt: parsedDate?.toISOString(),
         timeRemaining,
         urgencyLevel: determineUrgencyLevel(diffMs)
       });
@@ -728,17 +736,15 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
   let quizzes: any[] = [];
   
   // Get quizzes from dashboard data (new structure)
-  if (dashboardData?.last_scrape?.quizzes) {
+  if (scrape?.quizzes) {
     const dashboardQuizzes = [
-      ...(dashboardData.last_scrape.quizzes.quizzes_without_results || []),
-      ...(dashboardData.last_scrape.quizzes.quizzes_with_results || [])
+      ...(scrape.quizzes.quizzes_without_results || []),
+      ...(scrape.quizzes.quizzes_with_results || [])
     ];
     quizzes = dashboardQuizzes;
-    console.log('[FILTER DEBUG] Using dashboard quizzes:', quizzes.length);
   } else if (localData?.quizzes) {
     // Fallback to local data (flat array structure)
     quizzes = localData.quizzes;
-    console.log('[FILTER DEBUG] Using local quizzes:', quizzes.length);
   }
 
   quizzes.forEach((quiz: any, index: number) => {
@@ -750,27 +756,23 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
     seenTargets.add(uniqueId);
 
     // Prioritize processed date fields from backend
+    if (!quiz) return;
     const dueDate = quiz.closed_at_parsed || quiz.closed_at || quiz.due_date;
     const displayDate = quiz.closed_at_display;
     const relativeTime = quiz.closed_at_relative;
 
+    if (!includePast && quiz.grade && quiz.grade !== "Not Graded") return;
+
     // Skip quizzes that are "Will be opened at" since they're not due dates
     if (quiz.closed_at && quiz.closed_at.includes('Will be opened at')) {
-      console.log(`[FILTER DEBUG] Skipping quiz ${quiz.name} - not a due date (opening date)`);
       return;
     }
 
     // Only show future tasks - exclude overdue items from "Upcoming Targets"
     const withinTimeframe = isWithinTimeframe(dueDate, daysAhead);
     const isFutureTask = relativeTime && relativeTime.includes('In');
-    const shouldShow = withinTimeframe || isFutureTask;
+    const shouldShow = includePast || withinTimeframe || isFutureTask;
 
-    console.log(`[FILTER DEBUG] Quiz ${quiz.name}:`);
-    console.log(`  dueDate: ${dueDate}`);
-    console.log(`  relativeTime: ${relativeTime}`);
-    console.log(`  withinTimeframe: ${withinTimeframe}`);
-    console.log(`  isFutureTask: ${isFutureTask}`);
-    console.log(`  shouldShow: ${shouldShow}`);
 
     if (dueDate && shouldShow) {
       const sanitized = sanitizeDataForDisplay(quiz, ['name', 'course']);
@@ -800,26 +802,25 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
         name: sanitized.name,
         course: sanitized.course,
         dueDate: finalDisplayDate,
+        dueAt: parsedDate?.toISOString(),
         timeRemaining,
         urgencyLevel: determineUrgencyLevel(diffMs)
       });
     }
   });
 
-  console.log('[FILTER END] Total targets found:', targets.length);
-  console.log('[FILTER END] Targets:', targets.map(t => ({ name: t.name, course: t.course, dueDate: t.dueDate, timeRemaining: t.timeRemaining })));
 
-  // Sort by parsed due date (earliest first) and limit to 5
+  // Sort by parsed due date (earliest first) and apply the requested limit
   return targets
     .sort((a, b) => {
-      const dateA = parseFlexibleDate(a.dueDate || '');
-      const dateB = parseFlexibleDate(b.dueDate || '');
+      const dateA = parseFlexibleDate(a.dueAt || a.dueDate || '');
+      const dateB = parseFlexibleDate(b.dueAt || b.dueDate || '');
       if (!dateA && !dateB) return 0;
       if (!dateA) return 1;
       if (!dateB) return -1;
       return dateA.getTime() - dateB.getTime();
     })
-    .slice(0, 5);
+    .slice(0, limit);
 };
 
 /**
@@ -830,13 +831,13 @@ export const filterUpcomingTargets = (localData: any, dashboardData: any, daysAh
  * @returns Array of overdue targets
  */
 export const filterOverdueTargets = (localData: any, dashboardData: any, graceDays: number = 7): UpcomingTarget[] => {
-  console.log('[OVERDUE FILTER START] filterOverdueTargets called');
+  const scrape = dashboardData?.last_scrape?.scraped_data ?? dashboardData?.last_scrape;
   
   const targets: UpcomingTarget[] = [];
   const seenTargets = new Set<string>(); // Track duplicates
 
   // Use dashboard data first (most recent), then fall back to local data
-  const assignments = dashboardData?.last_scrape?.assignments?.assignments || localData?.assignments || [];
+  const assignments = scrape?.assignments?.assignments || localData?.assignments || [];
   
   assignments.forEach((assignment: any, index: number) => {
     if (!assignment) return;
@@ -847,6 +848,7 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
     seenTargets.add(uniqueId);
 
     // Prioritize processed date fields from backend
+    if (!assignment) return;
     const dueDate = assignment.closed_at_parsed || assignment.closed_at || assignment.due_date;
     const displayDate = assignment.closed_at_display;
     const relativeTime = assignment.closed_at_relative;
@@ -860,7 +862,6 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
       const sanitized = sanitizeDataForDisplay(assignment, ['name', 'course']);
       const timeRemaining = relativeTime || calculateTimeRemaining(dueDate);
       const parsedDate = parseFlexibleDate(dueDate);
-      const diffMs = parsedDate ? parsedDate.getTime() - new Date().getTime() : 0;
 
       // Use processed display date from backend (preferred)
       let finalDisplayDate = displayDate;
@@ -893,10 +894,10 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
   // Process quizzes
   let quizzes: any[] = [];
   
-  if (dashboardData?.last_scrape?.quizzes) {
+  if (scrape?.quizzes) {
     quizzes = [
-      ...(dashboardData.last_scrape.quizzes.quizzes_without_results || []),
-      ...(dashboardData.last_scrape.quizzes.quizzes_with_results || [])
+      ...(scrape.quizzes.quizzes_without_results || []),
+      ...(scrape.quizzes.quizzes_with_results || [])
     ];
   } else if (localData?.quizzes) {
     quizzes = localData.quizzes;
@@ -911,6 +912,7 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
     seenTargets.add(uniqueId);
 
     // Prioritize processed date fields from backend
+    if (!quiz) return;
     const dueDate = quiz.closed_at_parsed || quiz.closed_at || quiz.due_date;
     const displayDate = quiz.closed_at_display;
     const relativeTime = quiz.closed_at_relative;
@@ -929,7 +931,6 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
       const sanitized = sanitizeDataForDisplay(quiz, ['name', 'course']);
       const timeRemaining = relativeTime || calculateTimeRemaining(dueDate);
       const parsedDate = parseFlexibleDate(dueDate);
-      const diffMs = parsedDate ? parsedDate.getTime() - new Date().getTime() : 0;
 
       // Use processed display date from backend (preferred)
       let finalDisplayDate = displayDate;
@@ -959,7 +960,6 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
     }
   });
 
-  console.log('[OVERDUE FILTER END] Total overdue targets found:', targets.length);
 
   // Sort by how overdue they are (most recently overdue first)
   return targets
@@ -981,8 +981,9 @@ export const filterOverdueTargets = (localData: any, dashboardData: any, graceDa
  * @returns Array of processed absences
  */
 export const processAbsenceData = (localData: any, dashboardData: any): ProcessedAbsence[] => {
+  const scrape = dashboardData?.last_scrape?.scraped_data ?? dashboardData?.last_scrape;
   const absences = [
-    ...(dashboardData?.last_scrape?.absences?.absences || []),
+    ...(scrape?.absences?.absences || []),
     ...(localData?.absences || [])
   ];
 
@@ -1028,7 +1029,7 @@ export const formatRelativeDate = (dateString: string): string => {
       day: 'numeric',
       year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
     });
-  } catch (error) {
+  } catch {
     return dateString;
   }
 };
@@ -1040,6 +1041,7 @@ export const formatRelativeDate = (dateString: string): string => {
  * @returns Number of targets due today
  */
 export const filterTargetsToday = (localData: any, dashboardData: any): number => {
+  const scrape = dashboardData?.last_scrape?.scraped_data ?? dashboardData?.last_scrape;
   const now = new Date();
   const todayEnd = new Date(now);
   todayEnd.setHours(23, 59, 59, 999); // End of today
@@ -1048,7 +1050,7 @@ export const filterTargetsToday = (localData: any, dashboardData: any): number =
   const seenItems = new Set<string>(); // Track duplicates
 
   // Check assignments - prioritize dashboard data
-  const assignments = dashboardData?.last_scrape?.assignments?.assignments || localData?.assignments || [];
+  const assignments = (Array.isArray(scrape?.assignments) ? scrape.assignments : scrape?.assignments?.assignments) || localData?.assignments || [];
 
   assignments.forEach((assignment: any) => {
     const uniqueId = `assignment-${assignment.name}-${assignment.course}`;
@@ -1056,6 +1058,7 @@ export const filterTargetsToday = (localData: any, dashboardData: any): number =
     seenItems.add(uniqueId);
 
     // Prioritize processed date fields from backend
+    if (!assignment) return;
     const dueDate = assignment.closed_at_parsed || assignment.closed_at || assignment.due_date;
     if (dueDate) {
       const parsedDate = parseFlexibleDate(dueDate);
@@ -1068,10 +1071,10 @@ export const filterTargetsToday = (localData: any, dashboardData: any): number =
   // Check quizzes - handle both dashboard data structure and local data
   let quizzes: any[] = [];
   
-  if (dashboardData?.last_scrape?.quizzes) {
+  if (scrape?.quizzes) {
     quizzes = [
-      ...(dashboardData.last_scrape.quizzes.quizzes_without_results || []),
-      ...(dashboardData.last_scrape.quizzes.quizzes_with_results || [])
+      ...(scrape.quizzes.quizzes_without_results || []),
+      ...(scrape.quizzes.quizzes_with_results || [])
     ];
   } else if (localData?.quizzes) {
     quizzes = localData.quizzes;
@@ -1083,6 +1086,7 @@ export const filterTargetsToday = (localData: any, dashboardData: any): number =
     seenItems.add(uniqueId);
 
     // Prioritize processed date fields from backend
+    if (!quiz) return;
     const dueDate = quiz.closed_at_parsed || quiz.closed_at || quiz.due_date;
     if (dueDate) {
       const parsedDate = parseFlexibleDate(dueDate);
@@ -1102,21 +1106,22 @@ export const filterTargetsToday = (localData: any, dashboardData: any): number =
  * @returns Archive statistics object
  */
 export const calculateArchiveStatistics = (localData: any, dashboardData: any): ArchiveStats => {
-  const courses = extractAllCourses(dashboardData?.last_scrape) || localData?.courses || [];
+  const scrape = dashboardData?.last_scrape?.scraped_data ?? dashboardData?.last_scrape;
+  const courses = Array.from(new Set([...extractAllCourses(scrape), ...extractAllCourses(localData)]));
   const quizzes = [
-    ...(dashboardData?.last_scrape?.quizzes?.quizzes_with_results || []),
-    ...(dashboardData?.last_scrape?.quizzes?.quizzes_without_results || []),
+    ...(scrape?.quizzes?.quizzes_with_results || []),
+    ...(scrape?.quizzes?.quizzes_without_results || []),
     ...(localData?.quizzes || [])
   ];
   const assignments = [
-    ...(dashboardData?.last_scrape?.assignments?.assignments || []),
+    ...(scrape?.assignments?.assignments || []),
     ...(localData?.assignments || [])
   ];
   const absences = [
-    ...(dashboardData?.last_scrape?.absences?.absences || []),
+    ...(scrape?.absences?.absences || []),
     ...(localData?.absences || [])
   ];
-  const grades = localData?.grades || [];
+  const grades = localData?.grades ?? extractAllGrades(scrape);
 
   const totalScrapes = localData?.totalScrapes || 0;
   const successfulScrapes = totalScrapes; // Assume all stored scrapes were successful

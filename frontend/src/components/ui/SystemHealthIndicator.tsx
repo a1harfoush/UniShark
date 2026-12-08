@@ -24,8 +24,6 @@ export function SystemHealthIndicator({
     healthIcon, 
     healthColor, 
     healthMessage, 
-    isCritical, 
-    isDegraded 
   } = useSystemHealthStatus(localData);
 
   const getSizeClasses = () => {

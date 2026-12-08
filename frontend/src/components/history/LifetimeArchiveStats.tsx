@@ -32,13 +32,6 @@ export default function LifetimeArchiveStats() {
         );
     }
 
-    const formatDate = (dateStr: string) => {
-        try {
-            return new Date(dateStr).toLocaleDateString();
-        } catch {
-            return 'Unknown';
-        }
-    };
 
     return (
         <Card className="p-4 md:p-6 mb-6 md:mb-8 relative overflow-hidden">

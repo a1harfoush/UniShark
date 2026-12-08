@@ -571,35 +571,6 @@ export class DataRecoveryEngine {
     }
   }
 
-  /**
-   * Refreshes data from server
-   */
-  async refreshFromServer(): Promise<void> {
-    try {
-      // Trigger a fresh data fetch from the server
-      const response = await fetch('/api/dashboard/refresh', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      });
-
-      if (!response.ok) {
-        throw new Error(`Server refresh failed: ${response.statusText}`);
-      }
-
-      const freshData = await response.json();
-      
-      // Store the fresh data
-      localStorage.setItem('dulms_dashboard_data', JSON.stringify(freshData));
-      
-      console.info('[DataRecoveryEngine] Successfully refreshed from server');
-    } catch (error) {
-      console.error('[DataRecoveryEngine] Failed to refresh from server:', error);
-      throw error;
-    }
-  }
-
   // Private helper methods
 
   private initializeCourseExpansionStrategies(): void {
@@ -608,7 +579,7 @@ export class DataRecoveryEngine {
         name: 'direct_course_page_access',
         priority: 3,
         canHandle: (error: string) => error.includes('course expansion') || error.includes('Unknown Course'),
-        execute: async (courseData: any, context?: any) => {
+        execute: async (courseData: any, _context?: any) => {
           // Simulate direct course page access strategy
           if (courseData?.course_name && courseData.course_name !== 'Unknown Course') {
             return {
@@ -646,7 +617,7 @@ export class DataRecoveryEngine {
         name: 'cached_course_mapping',
         priority: 1,
         canHandle: () => true, // Can handle any course expansion error as fallback
-        execute: async (courseData: any, context?: any) => {
+        execute: async (courseData: any, _context?: any) => {
           // Try to use cached course mappings
           const cachedMapping = this.getCachedCourseMapping(courseData?.course_id);
           if (cachedMapping) {

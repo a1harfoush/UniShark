@@ -46,6 +46,18 @@ export function useTimestampManager(options: UseTimestampManagerOptions = {}): T
   const [displayUpdateTime, setDisplayUpdateTime] = useState<Date | null>(null);
   const [failedOperationCount, setFailedOperationCount] = useState<number>(0);
 
+  // Update display state from timestamp manager
+  const updateDisplayState = useCallback(() => {
+    if (!timestampManagerRef.current) return;
+
+    const manager = timestampManagerRef.current;
+    setDisplayTime(manager.getDisplayTime());
+    setStalenessInfo(manager.getStalenessInfo());
+    setActualUpdateTime(manager.getActualUpdateTime());
+    setDisplayUpdateTime(manager.getDisplayUpdateTime());
+    setFailedOperationCount(manager.getFailedOperationCount());
+  }, []);
+
   // Initialize timestamp manager
   useEffect(() => {
     if (!timestampManagerRef.current) {
@@ -67,7 +79,7 @@ export function useTimestampManager(options: UseTimestampManagerOptions = {}): T
       // Update initial state
       updateDisplayState();
     }
-  }, [stalenessThreshold, persistKey]);
+  }, [stalenessThreshold, persistKey, updateDisplayState]);
 
   // Auto-refresh display time
   useEffect(() => {
@@ -78,19 +90,7 @@ export function useTimestampManager(options: UseTimestampManagerOptions = {}): T
     }, autoRefreshInterval);
 
     return () => clearInterval(interval);
-  }, [autoRefreshInterval]);
-
-  // Update display state from timestamp manager
-  const updateDisplayState = useCallback(() => {
-    if (!timestampManagerRef.current) return;
-
-    const manager = timestampManagerRef.current;
-    setDisplayTime(manager.getDisplayTime());
-    setStalenessInfo(manager.getStalenessInfo());
-    setActualUpdateTime(manager.getActualUpdateTime());
-    setDisplayUpdateTime(manager.getDisplayUpdateTime());
-    setFailedOperationCount(manager.getFailedOperationCount());
-  }, []);
+  }, [autoRefreshInterval, updateDisplayState]);
 
   // Persist state to localStorage
   const persistState = useCallback(() => {
@@ -152,7 +152,7 @@ export function useTimestampDisplay(
   timestamp: Date | string | null,
   options: TimeDisplayOptions & { refreshInterval?: number } = {}
 ): string {
-  const { refreshInterval = 30000, ...displayOptions } = options;
+  const { refreshInterval = 30000, showSeconds, useShortFormat, includeStaleWarning } = options;
   const [displayTime, setDisplayTime] = useState<string>('Never updated');
 
   useEffect(() => {
@@ -165,7 +165,7 @@ export function useTimestampDisplay(
       const date = typeof timestamp === 'string' ? new Date(timestamp) : timestamp;
       const manager = new TimestampManager();
       manager.updateTimestamp(true, date);
-      setDisplayTime(manager.getDisplayTime(displayOptions));
+      setDisplayTime(manager.getDisplayTime({ showSeconds, useShortFormat, includeStaleWarning }));
     };
 
     // Initial update
@@ -176,7 +176,7 @@ export function useTimestampDisplay(
       const interval = setInterval(updateDisplay, refreshInterval);
       return () => clearInterval(interval);
     }
-  }, [timestamp, refreshInterval, displayOptions.showSeconds, displayOptions.useShortFormat, displayOptions.includeStaleWarning]);
+  }, [timestamp, refreshInterval, showSeconds, useShortFormat, includeStaleWarning]);
 
   return displayTime;
 }

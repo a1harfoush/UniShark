@@ -3,19 +3,10 @@
 import React, { useMemo } from "react";
 import { Card } from "@/components/ui/Card";
 import Link from "next/link";
+import { ABSENCE_LIMIT as maxAbsences, getAbsenceRisk } from "@/lib/absence-risk";
 import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
-import { filterUpcomingTargets } from "@/lib/data-processing";
 
-interface AbsenceDrillDownProps {
-  isScanning?: boolean;
-}
-
-interface CourseAbsences {
-  courseName: string;
-  absences: number;
-}
-
-export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) {
+export default function AbsenceDrillDown() {
   const { data: allHistoryData } = useAllHistoryData();
 
   const allAbsences = useMemo(() => {
@@ -25,33 +16,9 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
     return [];
   }, [allHistoryData]);
 
-  // Group absences by course
-  const courseAbsences = useMemo(() => {
-    const grouped: Record<string, number> = {};
-
-    allAbsences.forEach((absence: any) => {
-      const courseName = absence.courseName || absence.course || "Unknown Course";
-      grouped[courseName] = (grouped[courseName] || 0) + 1;
-    });
-
-    return Object.entries(grouped).map(([courseName, absences]) => ({
-      courseName,
-      absences,
-    })) as CourseAbsences[];
-  }, [allAbsences]);
-
-  const totalAbsences = allAbsences.length;
-  const maxAbsences = 6;
-  const skipsRemaining = Math.max(maxAbsences - totalAbsences, 0);
-
-  // Overall status
-  const getStatusLevel = () => {
-    if (totalAbsences >= maxAbsences) return "critical";
-    if (totalAbsences >= 4) return "warning";
-    return "safe";
-  };
-
-  const statusLevel = getStatusLevel();
+  const { courseAbsences, maxPerCourseAbsences, skipsRemaining, status: statusLevel } = useMemo(
+    () => getAbsenceRisk(allAbsences), [allAbsences]
+  );
 
   return (
     <div className="min-h-screen grid-background relative">
@@ -72,7 +39,7 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
               className="font-heading text-xl md:text-2xl text-text-heading"
               style={{ textShadow: '0 0 8px rgba(255, 255, 255, 0.3)' }}
             >
-              // DEPRIVATION LOGIC
+              {"// DEPRIVATION LOGIC"}
             </h1>
             <Link
               href="/dashboard"
@@ -85,6 +52,7 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
         </div>
 
         {/* Siren Warning Card */}
+        <p className="mb-4 text-sm text-text-secondary">{allAbsences.length} recorded across all courses</p>
         {statusLevel !== "safe" && (
           <Card
             className={`mb-6 relative overflow-hidden border-2 ${
@@ -125,8 +93,8 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
               </h2>
               <p className="font-mono text-text-secondary text-sm">
                 {statusLevel === "critical"
-                  ? "You have reached the maximum allowed absences (6). Further absences may result in course failure."
-                  : `You have ${totalAbsences} absences. You are approaching the 6-absence failure limit. Exercise caution.`}
+                  ? "A course has reached 6 absences and is at risk of final exam deprivation."
+                  : `Your highest course count is ${maxPerCourseAbsences} absences. The deprivation threshold is 6 in one course.`}
               </p>
             </div>
           </Card>
@@ -142,7 +110,7 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
           <div className="p-4">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-body font-bold text-base text-text-primary">
-                // ABSENCE SUMMARY
+                {"// ABSENCE SUMMARY"}
               </h3>
               <span
                 className={`font-mono text-xs font-bold ${
@@ -176,7 +144,7 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
                         : "0 0 8px rgba(195, 232, 141, 0.6)",
                   }}
                 >
-                  {totalAbsences}
+                  {maxPerCourseAbsences}
                 </div>
                 <div className="font-mono text-xs text-text-secondary mt-1">
                   TOTAL
@@ -221,7 +189,7 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
 
           <div className="p-4">
             <h3 className="font-body font-bold text-base text-text-primary mb-4">
-              // PER-COURSE TRACKING
+              {"// PER-COURSE TRACKING"}
             </h3>
 
             {courseAbsences.length === 0 ? (
@@ -237,7 +205,6 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
             ) : (
               <div className="space-y-6">
                 {courseAbsences.map((course, index) => {
-                  const percentage = Math.min((course.absences / maxAbsences) * 100, 100);
                   const isCritical = course.absences >= maxAbsences;
                   const isWarning = course.absences >= 4;
 
@@ -272,7 +239,7 @@ export default function AbsenceDrillDown({ isScanning }: AbsenceDrillDownProps) 
                                 : "text-text-secondary"
                             }`}
                           >
-                            {maxAbsences - course.absences} left
+                            {Math.max(maxAbsences - course.absences, 0)} left
                           </span>
                         </div>
                       </div>

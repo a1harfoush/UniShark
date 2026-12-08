@@ -245,7 +245,6 @@ export class EnhancedLocalStorageManager {
       return this.ensureDataIntegrity(data);
     } catch (error) {
       console.error('Error reading enhanced local storage:', error);
-      this.logError('storage_read_error', error, { storageKey: this.storageKey });
       return this.createDefaultEnhancedData();
     }
   }
@@ -281,7 +280,7 @@ export class EnhancedLocalStorageManager {
    */
   private createDefaultEnhancedData(): EnhancedLocalData {
     return {
-      ...DEFAULT_ENHANCED_DATA,
+      ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
       lastUpdated: new Date().toISOString(),
       totalScrapes: 0,
       courses: [],
@@ -300,7 +299,7 @@ export class EnhancedLocalStorageManager {
     
     try {
       const enhanced: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...this.createDefaultEnhancedData(),
         // Preserve existing data
         lastUpdated: legacyData.lastUpdated || new Date().toISOString(),
         totalScrapes: legacyData.totalScrapes || 0,
@@ -310,7 +309,6 @@ export class EnhancedLocalStorageManager {
         absences: legacyData.absences || [],
         grades: legacyData.grades || [],
         course_registration: legacyData.course_registration,
-        rawData: legacyData.rawData || [],
         lastProcessedScrapeId: legacyData.lastProcessedScrapeId
       } as EnhancedLocalData;
 
@@ -326,6 +324,7 @@ export class EnhancedLocalStorageManager {
         success: true
       });
 
+      localStorage.setItem(this.storageKey, JSON.stringify(enhanced));
       const duration = Date.now() - startTime;
       this.logOperation('data_migration', true, duration, JSON.stringify(enhanced).length, {
         migratedFrom: 'legacy',
@@ -340,9 +339,7 @@ export class EnhancedLocalStorageManager {
 
       return enhanced;
     } catch (error) {
-      const duration = Date.now() - startTime;
-      this.logOperation('data_migration', false, duration, 0);
-      this.logError('migration_error', error, { legacyDataKeys: Object.keys(legacyData) });
+      console.error('Could not migrate local storage data:', error);
       
       // Return default data if migration fails
       return this.createDefaultEnhancedData();
@@ -431,10 +428,7 @@ export class EnhancedLocalStorageManager {
         data.monitoring.performanceMetrics.operationTimes.slice(-maxOperationTimes);
     }
 
-    // Cleanup old raw data (keep only last 5 entries)
-    if (data.rawData && data.rawData.length > 5) {
-      data.rawData = data.rawData.slice(-5);
-    }
+    delete data.rawData;
 
     // Remove resolved errors older than retention period
     const retentionMs = data.preferences.maxLogRetentionDays * 24 * 60 * 60 * 1000;
@@ -486,7 +480,7 @@ export class EnhancedLocalStorageManager {
       
       data.monitoring.performanceMetrics.lastCalculatedAt = new Date().toISOString();
       
-      // Don't save here to avoid infinite recursion
+      this.cleanupOldData(data);
       localStorage.setItem(this.storageKey, JSON.stringify(data));
     } catch (error) {
       console.error('Error logging operation:', error);
@@ -512,7 +506,7 @@ export class EnhancedLocalStorageManager {
 
       data.monitoring.errorHistory.push(errorRecord);
       
-      // Don't save here to avoid infinite recursion
+      this.cleanupOldData(data);
       localStorage.setItem(this.storageKey, JSON.stringify(data));
     } catch (logError) {
       console.error('Error logging error:', logError);
@@ -533,7 +527,7 @@ export class EnhancedLocalStorageManager {
   /**
    * Determines error severity
    */
-  private determineSeverity(operation: string, error: any): ErrorRecord['severity'] {
+  private determineSeverity(operation: string, _error: any): ErrorRecord['severity'] {
     if (operation.includes('storage') || operation.includes('migration')) return 'critical';
     if (operation.includes('backup') || operation.includes('save')) return 'high';
     if (operation.includes('fetch') || operation.includes('scrape')) return 'medium';
@@ -548,6 +542,7 @@ export class EnhancedLocalStorageManager {
       const data = this.getEnhancedData();
       const backupData = {
         ...data,
+        backup: { ...data.backup, backupData: null, backupHistory: [...data.backup.backupHistory] },
         backupCreatedAt: new Date().toISOString()
       };
       
@@ -563,8 +558,7 @@ export class EnhancedLocalStorageManager {
         success: true
       });
       
-      this.saveEnhancedData(data);
-      return true;
+      return this.saveEnhancedData(data);
     } catch (error) {
       this.logError('backup_creation_error', error);
       return false;
@@ -582,10 +576,11 @@ export class EnhancedLocalStorageManager {
         throw new Error('No backup data available');
       }
       
-      const restoredData = { ...data.backup.backupData };
+      const restoredData = { ...data.backup.backupData, backup: { ...data.backup.backupData.backup } };
       restoredData.backup.recoveryAttempts = (data.backup.recoveryAttempts || 0) + 1;
       
-      this.saveEnhancedData(restoredData);
+      restoredData.backup.backupData = data.backup.backupData;
+      if (!this.saveEnhancedData(restoredData)) return false;
       this.logOperation('backup_restore', true, 0);
       return true;
     } catch (error) {

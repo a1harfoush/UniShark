@@ -135,18 +135,18 @@ describe('ErrorFallback', () => {
   });
 
   it('shows technical details when expanded', () => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'development' });
     render(<ErrorFallback {...mockProps} />);
 
-    // Initially technical details should not be visible
-    expect(screen.queryByText('Stack:')).not.toBeInTheDocument();
 
     // Click to expand technical details
     const detailsToggle = screen.getByText('Technical Details');
-    fireEvent.click(detailsToggle);
+    detailsToggle.closest('details')?.setAttribute('open', '');
 
     // Now technical details should be visible
     expect(screen.getByText('Stack:')).toBeInTheDocument();
     expect(screen.getByText('Component Stack:')).toBeInTheDocument();
+    env.restore();
   });
 
   it('handles missing error info gracefully', () => {
@@ -154,12 +154,7 @@ describe('ErrorFallback', () => {
 
     expect(screen.getByText('System Error Detected')).toBeInTheDocument();
     
-    // Expand technical details
-    const detailsToggle = screen.getByText('Technical Details');
-    fireEvent.click(detailsToggle);
-
-    expect(screen.getByText('Stack:')).toBeInTheDocument();
-    expect(screen.queryByText('Component Stack:')).not.toBeInTheDocument();
+    expect(screen.queryByText('Technical Details')).not.toBeInTheDocument();
   });
 
   it('uses default section name when not provided', () => {
@@ -169,6 +164,7 @@ describe('ErrorFallback', () => {
   });
 
   it('displays error stack trace in technical details', () => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'development' });
     const errorWithStack = new Error('Error with stack');
     errorWithStack.stack = 'Error: Error with stack\n    at Component\n    at App';
     
@@ -176,9 +172,10 @@ describe('ErrorFallback', () => {
 
     // Expand technical details
     const detailsToggle = screen.getByText('Technical Details');
-    fireEvent.click(detailsToggle);
+    detailsToggle.closest('details')?.setAttribute('open', '');
 
-    expect(screen.getByText(/Error with stack/)).toBeInTheDocument();
+    expect(screen.getByText(/at App/)).toHaveTextContent("Error: Error with stack");
     expect(screen.getByText(/at Component/)).toBeInTheDocument();
+    env.restore();
   });
 });

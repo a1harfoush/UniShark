@@ -74,7 +74,7 @@ export class SmartDataMerger {
   /**
    * Main entry point for merging scraped data
    */
-  mergeScrapedData(existingData: any, newData: any, context?: Record<string, any>): MergeResult {
+  mergeScrapedData(existingData: any, newData: any, _context?: Record<string, any>): MergeResult {
     if (!existingData && !newData) {
       return {
         merged: {},
@@ -318,7 +318,7 @@ export class SmartDataMerger {
     if (allKeys.size === 0) return 1;
 
     let matchingFields = 0;
-    let totalFields = allKeys.size;
+    const totalFields = allKeys.size;
 
     for (const key of allKeys) {
       const val1 = obj1[key];
@@ -483,7 +483,7 @@ export class SmartDataMerger {
   /**
    * Performs fallback merge when no specific strategy applies
    */
-  private performFallbackMerge(existing: any, incoming: any, analysis: DuplicateAnalysis): MergeResult {
+  private performFallbackMerge(existing: any, incoming: any, _analysis: DuplicateAnalysis): MergeResult {
     // Simple merge strategy: use newer data for time-sensitive fields
     const merged = { ...existing };
     const incomingTimestamp = this.extractTimestamp(incoming);
@@ -761,7 +761,7 @@ export class SmartDataMerger {
         name: 'additive_merge',
         priority: 1,
         canHandle: () => true, // Fallback strategy
-        execute: (existing: any, incoming: any, analysis: DuplicateAnalysis) => {
+        execute: (existing: any, incoming: any, _analysis: DuplicateAnalysis) => {
           // Simple additive merge - combine all data
           const merged = { ...existing, ...incoming };
           

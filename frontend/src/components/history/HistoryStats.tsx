@@ -59,7 +59,7 @@ export default function HistoryStats() {
 
     return (
         <Card className="p-4 mb-8">
-            <h2 className="font-heading text-xl text-text-heading mb-4 text-center">// LIFETIME DATA ARCHIVE</h2>
+            <h2 className="font-heading text-xl text-text-heading mb-4 text-center">{"// LIFETIME DATA ARCHIVE"}</h2>
             
             {/* Summary Stats */}
             <div className="grid grid-cols-3 gap-4 mb-6 text-center">
@@ -85,7 +85,7 @@ export default function HistoryStats() {
 
             <Accordion.Root type="multiple" className="w-full">
                 <Accordion.Item value="courses">
-                    <AccordionTrigger>// Courses ({localData.courses?.length ?? 0})</AccordionTrigger>
+                    <AccordionTrigger>{"// Courses ("}{localData.courses?.length ?? 0})</AccordionTrigger>
                     <AccordionContent>
                         <div className="max-h-64 overflow-y-auto">
                             <ul className="list-disc list-inside font-mono text-xs text-text-secondary space-y-1">
@@ -98,7 +98,7 @@ export default function HistoryStats() {
                 </Accordion.Item>
                 
                 <Accordion.Item value="quizzes">
-                    <AccordionTrigger>// Quizzes ({localData.quizzes?.length ?? 0})</AccordionTrigger>
+                    <AccordionTrigger>{"// Quizzes ("}{localData.quizzes?.length ?? 0})</AccordionTrigger>
                     <AccordionContent>
                         <div className="max-h-64 overflow-y-auto">
                             <ul className="list-disc list-inside font-mono text-xs text-text-secondary space-y-1">
@@ -116,7 +116,7 @@ export default function HistoryStats() {
                 </Accordion.Item>
                 
                 <Accordion.Item value="assignments">
-                    <AccordionTrigger>// Assignments ({localData.assignments?.length ?? 0})</AccordionTrigger>
+                    <AccordionTrigger>{"// Assignments ("}{localData.assignments?.length ?? 0})</AccordionTrigger>
                     <AccordionContent>
                         <div className="max-h-64 overflow-y-auto">
                             <ul className="list-disc list-inside font-mono text-xs text-text-secondary space-y-1">
@@ -135,7 +135,7 @@ export default function HistoryStats() {
 
                 {localData.grades && localData.grades.length > 0 && (
                     <Accordion.Item value="grades">
-                        <AccordionTrigger>// Grades ({localData.grades?.length ?? 0})</AccordionTrigger>
+                        <AccordionTrigger>{"// Grades ("}{localData.grades?.length ?? 0})</AccordionTrigger>
                         <AccordionContent>
                             <div className="max-h-64 overflow-y-auto">
                                 <ul className="list-disc list-inside font-mono text-xs text-text-secondary space-y-1">

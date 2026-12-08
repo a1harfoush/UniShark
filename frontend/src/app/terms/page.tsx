@@ -26,12 +26,12 @@ export default function TermsOfService() {
             &gt; DISCLAIMER & TERMS OF USE
           </h1>
           <p className="text-text-secondary font-mono text-sm">
-            // LEGAL DOCUMENTATION - READ CAREFULLY
+            {"// LEGAL DOCUMENTATION - READ CAREFULLY"}
           </p>
         </header>
 
         {/* Content */}
-        <div className="border-2 border-state-warning bg-background-secondary/90 backdrop-blur-sm rounded-lg shadow-lg shadow-state-warning/20 p-8">
+        <div className="hud-card relative p-5 sm:p-8">
           <div className="space-y-8 text-text-secondary font-body">
             
             {/* Introduction */}
@@ -48,7 +48,7 @@ export default function TermsOfService() {
               <h2 className="text-accent-primary font-heading text-lg mb-4">&gt; USER RESPONSIBILITY</h2>
               <p className="mb-4">
                 You are solely responsible for your use of Uni Shark, including providing any credentials or APIs 
-                (e.g., for captcha solving). Ensure your actions comply with all applicable laws, including Egypt's 
+                (e.g., for captcha solving). Ensure your actions comply with all applicable laws, including Egypt&apos;s
                 Anti-Cyber and Information Technology Crimes Law, and the terms of service/policies of your university 
                 or any accessed systems (e.g., DULMS).
               </p>
@@ -81,7 +81,7 @@ export default function TermsOfService() {
             <div>
               <h2 className="text-accent-primary font-heading text-lg mb-4">&gt; NO WARRANTIES</h2>
               <p className="mb-4">
-                Uni Shark is provided "as is" without any warranties, express or implied, including but not limited to:
+                Uni Shark is provided &quot;as is&quot; without any warranties, express or implied, including but not limited to:
               </p>
               <ul className="list-disc list-inside ml-4 space-y-2 text-sm">
                 <li>Fitness for a particular purpose</li>
@@ -102,7 +102,7 @@ export default function TermsOfService() {
                 Important considerations:
               </p>
               <ul className="list-disc list-inside ml-4 space-y-2 text-sm">
-                <li>Do not use this app if sharing credentials violates your university's policies</li>
+                <li>Do not use this app if sharing credentials violates your university&apos;s policies</li>
                 <li>Regularly review your university account activity</li>
                 <li>Change your passwords if you suspect unauthorized access</li>
                 <li>Understand that data scraping may leave traces in system logs</li>
@@ -116,7 +116,7 @@ export default function TermsOfService() {
                 Users must ensure compliance with all applicable laws and regulations, including but not limited to:
               </p>
               <ul className="list-disc list-inside ml-4 space-y-2 text-sm">
-                <li>Egypt's Anti-Cyber and Information Technology Crimes Law</li>
+                <li>Egypt&apos;s Anti-Cyber and Information Technology Crimes Law</li>
                 <li>University terms of service and acceptable use policies</li>
                 <li>Data protection and privacy regulations</li>
                 <li>Computer fraud and abuse laws in your jurisdiction</li>
@@ -150,10 +150,10 @@ export default function TermsOfService() {
             {/* Final Notice */}
             <div className="border-t border-text-secondary/30 pt-6">
               <p className="text-state-warning font-mono text-sm mb-4">
-                // IMPORTANT: By using Uni Shark, you acknowledge that you have read, understood, and agree to be bound by these terms.
+                {"// IMPORTANT: By using Uni Shark, you acknowledge that you have read, understood, and agree to be bound by these terms."}
               </p>
               <p className="text-xs text-text-secondary">
-                Last updated: {new Date().toLocaleDateString()}
+                Last updated: May 2026
               </p>
             </div>
           </div>

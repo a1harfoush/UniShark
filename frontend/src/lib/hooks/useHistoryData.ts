@@ -95,7 +95,7 @@ export function useHistoryDetail(scrapeId: string | null) {
     return useQuery<HistoryDetail>({
         queryKey: ["historyDetail", userId, scrapeId],
         queryFn: async () => {
-            if (!scrapeId || !userId) return null; // Don't fetch if no ID or user is provided
+            if (!scrapeId || !userId) throw new Error("Missing scrape or user ID");
             const token = await getToken();
             const response = await fetch(`/api/history/${scrapeId}`, {
                 headers: { Authorization: `Bearer ${token}` },

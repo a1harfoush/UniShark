@@ -3,40 +3,10 @@
  */
 
 import React from 'react';
+import { useReliabilityMetrics } from '@/lib/hooks/useReliabilityMetrics';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { RetryProgressIndicator, LegacyRetryProgressIndicator, OperationStatusBadge } from '../RetryProgressIndicator';
-import { RetryOperation } from '@/lib/retry-service';
-
-// Mock UI components
-jest.mock('@/components/ui/progress', () => ({
-  Progress: ({ value, className }: any) => (
-    <div className={className} data-testid="progress" data-value={value}>
-      Progress: {value}%
-    </div>
-  )
-}));
-
-jest.mock('@/components/ui/badge', () => ({
-  Badge: ({ children, variant, className }: any) => (
-    <span data-testid="badge" data-variant={variant} className={className}>
-      {children}
-    </span>
-  )
-}));
-
-jest.mock('@/components/ui/button', () => ({
-  Button: ({ children, onClick, disabled, variant, size }: any) => (
-    <button 
-      onClick={onClick} 
-      disabled={disabled} 
-      data-variant={variant} 
-      data-size={size}
-      data-testid="button"
-    >
-      {children}
-    </button>
-  )
-}));
+type RetryOperation = React.ComponentProps<typeof RetryProgressIndicator>['operation'];
 
 // Mock hooks
 jest.mock('@/lib/hooks/useReliabilityMetrics', () => ({
@@ -58,7 +28,6 @@ describe('RetryProgressIndicator', () => {
   const mockOperation: RetryOperation = {
     id: 'test-operation-1',
     type: 'data_fetch',
-    operation: jest.fn(),
     timestamp: '2023-01-01T10:00:00Z',
     error: 'Network timeout error',
     retryCount: 2,
@@ -89,8 +58,8 @@ describe('RetryProgressIndicator', () => {
       
       expect(screen.getByText('Attempt 2 of 5')).toBeInTheDocument();
       
-      const progress = screen.getByTestId('progress');
-      expect(progress).toHaveAttribute('data-value', '40'); // 2/5 * 100
+      const progress = screen.getByRole('progressbar');
+      expect(progress).toHaveAttribute('aria-valuenow', '40'); // 2/5 * 100
     });
 
     it('should show countdown timer', () => {
@@ -241,7 +210,7 @@ describe('RetryProgressIndicator', () => {
         />
       );
       
-      const forceRetryButton = screen.getByTestId('button');
+      const forceRetryButton = screen.getByRole('button', { name: /retry now/i });
       expect(forceRetryButton).toBeInTheDocument();
       
       fireEvent.click(forceRetryButton);
@@ -258,7 +227,7 @@ describe('RetryProgressIndicator', () => {
         />
       );
       
-      const cancelButton = screen.getByTestId('button');
+      const cancelButton = screen.getByRole('button', { name: /cancel/i });
       fireEvent.click(cancelButton);
       
       expect(onCancel).toHaveBeenCalledWith('test-operation-1');
@@ -280,7 +249,7 @@ describe('RetryProgressIndicator', () => {
         />
       );
       
-      const forceRetryButton = screen.getByTestId('button');
+      const forceRetryButton = screen.getByRole('button', { name: /retry now/i });
       expect(forceRetryButton).toBeDisabled();
     });
   });
@@ -337,29 +306,28 @@ describe('RetryProgressIndicator', () => {
       render(<RetryProgressIndicator operation={operationWithTestDate} />);
       
       // Should show localized time
-      expect(screen.getByText(/\d{1,2}:\d{2}:\d{2}/)).toBeInTheDocument();
+      expect(screen.getAllByText(/\d{1,2}:\d{2}:\d{2}/).length).toBeGreaterThan(0);
     });
   });
 });
 
 describe('LegacyRetryProgressIndicator', () => {
-  const { useReliabilityMetrics } = require('@/lib/hooks/useReliabilityMetrics');
 
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it('should render nothing when no retry queue', () => {
-    useReliabilityMetrics.mockReturnValue({
+    jest.mocked(useReliabilityMetrics).mockReturnValue({
       metrics: { retryQueue: [] }
-    });
+    } as unknown as ReturnType<typeof useReliabilityMetrics>);
 
     const { container } = render(<LegacyRetryProgressIndicator localData={{}} />);
     expect(container.firstChild).toBeNull();
   });
 
   it('should render retry indicators', () => {
-    useReliabilityMetrics.mockReturnValue({
+    jest.mocked(useReliabilityMetrics).mockReturnValue({
       metrics: {
         retryQueue: [
           { status: 'in_progress' },
@@ -367,7 +335,7 @@ describe('LegacyRetryProgressIndicator', () => {
           { status: 'completed' }
         ]
       }
-    });
+    } as ReturnType<typeof useReliabilityMetrics>);
 
     render(<LegacyRetryProgressIndicator localData={{}} />);
     
@@ -377,11 +345,11 @@ describe('LegacyRetryProgressIndicator', () => {
   });
 
   it('should limit displayed dots to 5', () => {
-    useReliabilityMetrics.mockReturnValue({
+    jest.mocked(useReliabilityMetrics).mockReturnValue({
       metrics: {
         retryQueue: Array(8).fill({ status: 'pending' })
       }
-    });
+    } as ReturnType<typeof useReliabilityMetrics>);
 
     render(<LegacyRetryProgressIndicator localData={{}} />);
     
@@ -389,11 +357,11 @@ describe('LegacyRetryProgressIndicator', () => {
   });
 
   it('should hide label when showLabel is false', () => {
-    useReliabilityMetrics.mockReturnValue({
+    jest.mocked(useReliabilityMetrics).mockReturnValue({
       metrics: {
         retryQueue: [{ status: 'pending' }]
       }
-    });
+    } as ReturnType<typeof useReliabilityMetrics>);
 
     render(<LegacyRetryProgressIndicator localData={{}} showLabel={false} />);
     

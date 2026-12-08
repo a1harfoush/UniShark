@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
 interface BugReportModalProps {
@@ -12,7 +11,6 @@ interface BugReportModalProps {
 
 const BugReportModal: React.FC<BugReportModalProps> = ({ isOpen, onClose }) => {
   const { getToken, userId } = useAuth();
-  const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     feedback_type: "Bug Report",
@@ -87,7 +85,7 @@ const BugReportModal: React.FC<BugReportModalProps> = ({ isOpen, onClose }) => {
           <div className="flex items-center justify-between mb-6">
             <h2 className="font-heading text-lg text-accent-primary animate-flicker"
                 style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-              // REPORT ISSUE
+              {"// REPORT ISSUE"}
             </h2>
             <button
               onClick={onClose}

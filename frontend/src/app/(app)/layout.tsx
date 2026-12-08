@@ -1,5 +1,6 @@
 "use client";
 
+import AppProviders from "@/components/providers/AppProviders";
 import AuthGuard from "@/components/auth/AuthGuard";
 import Header from "@/components/layout/Header";
 import BugReportButton from "@/components/ui/BugReportButton";
@@ -66,6 +67,7 @@ export default function AppLayout({
 }) {
   return (
     <AuthGuard>
+      <AppProviders>
       <DashboardProvider>
         <AuthStateManager>
           <div className="min-h-screen flex flex-col">
@@ -84,6 +86,7 @@ export default function AppLayout({
           </div>
         </AuthStateManager>
       </DashboardProvider>
+      </AppProviders>
     </AuthGuard>
   );
 }

@@ -50,8 +50,7 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
   }, [allHistoryData, localData]);
 
   const notifications = useMemo(() => {
-    const dataToUse = dashboardData?.last_scrape ? null : comprehensiveData;
-    return transformScrapedDataToNotifications(dataToUse, dashboardData);
+    return transformScrapedDataToNotifications(comprehensiveData, dashboardData);
   }, [comprehensiveData, dashboardData]);
 
   const groupedByDate = useMemo(() => {
@@ -76,7 +75,7 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
   }, [groupedByDate]);
 
   return (
-    <Card className={`relative overflow-hidden h-full flex flex-col ${isScanning ? "animate-pulse" : ""}`}>
+    <Card className={`relative overflow-hidden flex flex-col h-full ${isScanning ? "animate-pulse" : ""}`}>
       {/* Corner brackets */}
       <div className="absolute top-2 left-2 w-4 h-4 border-l-2 border-t-2 border-accent-primary opacity-30" />
       <div className="absolute top-2 right-2 w-4 h-4 border-r-2 border-t-2 border-accent-primary opacity-30" />
@@ -84,25 +83,28 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
       <div className="absolute bottom-2 right-2 w-4 h-4 border-r-2 border-b-2 border-accent-primary opacity-30" />
 
       {/* Header */}
-      <div className="p-4 md:p-6 pb-0">
+      <div className="p-3 md:p-4 pb-0 flex-shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-xl" role="img" aria-label="Hunt">🔍</span>
+            <span className="text-base" aria-hidden="true">🔍</span>
             <h3
-              className="font-heading text-lg md:text-xl text-accent-primary animate-flicker"
+              className="font-heading text-sm md:text-base text-accent-primary animate-flicker"
               style={{ textShadow: "0 0 5px rgba(137, 221, 255, 0.6)" }}
             >
               HUNT FEED
             </h3>
-            <span className="font-mono text-xs text-accent-primary">
+            <span className="font-mono text-[10px] text-accent-primary">
               ({notifications.length})
             </span>
           </div>
         </div>
       </div>
 
-      {/* Vertical Timeline — takes full remaining height */}
-      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
+      {/* Vertical Timeline — scrollable body */}
+      <div
+        className="flex-1 overflow-y-auto px-3 md:px-4 py-3 min-h-0 scrollbar-thin scrollbar-thumb-accent-primary scrollbar-track-background-secondary"
+        style={{ maxHeight: "calc(100vh - 220px)", overflowY: "auto" }}
+      >
         {sortedDates.length === 0 ? (
           <div className="flex items-center justify-center h-40">
             <div className="text-center">
@@ -122,7 +124,6 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
 
             {sortedDates.slice(0, 8).map((date, dateIndex) => {
               const isFirst = dateIndex === 0;
-              const isLast = dateIndex === sortedDates.slice(0, 8).length - 1;
               const items = groupedByDate[date];
 
               return (
@@ -219,8 +220,8 @@ export default function HuntFeedTimeline({ localData, dashboardData, isScanning 
       </div>
 
       {/* Footer */}
-      <div className="p-4 md:p-6 pt-0 mt-auto">
-        <div className="pt-3 border-t border-state-disabled/30 flex items-center justify-between">
+      <div className="p-3 md:p-4 pt-0 flex-shrink-0">
+        <div className="pt-2 border-t border-state-disabled/30 flex items-center justify-between">
           <span className="font-mono text-xs text-text-secondary">TIMELINE_STATUS:</span>
           <span className="font-mono text-xs text-state-success animate-pulse">TRACKING</span>
         </div>

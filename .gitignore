@@ -1,10 +1,16 @@
-# Environments
+# Environments (never commit secrets; keep .env.example)
 .env
-.venv
-venv/
+.env.*
+!.env.example
 backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
-# Python
+# Python virtualenvs & caches
+.venv/
+venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -12,63 +18,52 @@ __pycache__/
 .Python
 *.so
 .coverage
+htmlcov/
 .pytest_cache/
-celerybeat-schedule
+celerybeat-schedule*
 
-# Node
+# Node / Next.js
 node_modules/
 .next/
-npm-debug.log
-yarn-error.log
+out/
+npm-debug.log*
+yarn-error.log*
+coverage/
 
-# IDE
+# IDE & OS
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# OS
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs & runtime artifacts
 *.log
 logs/
+testing/
 
-# Screenshots and debug files
-*.png
-*.jpg
-*.jpeg
+# Debug screenshots (keep frontend/public assets & test fixtures)
+backend/*.png
+backend/*.jpg
+backend/*.jpeg
+login_error_attempt_*.png
 
-# Test files
-test_*.py
-test_*.bat
-*_test.py
-*_test.bat
-
-# Development scripts
+# Local ad-hoc dev batch/helper scripts
 start_*.bat
 check_*.bat
 restart_*.bat
+test_*.bat
+*_test.bat
 
-# Documentation (keep only README.md)
-*.md
-!README.md
-
-# AI Rules
+# Prototype / AI tooling clutter
+.claude/
 .clinerules/
 .kilocode/
 .roo/
 .windsurf/
 .cursor/
-.kiro/steering/
+.kiro/
 .qoder/
 .augment/
-.clinerules/byterover-rules.md
-.kilocode/rules/byterover-rules.md
-.roo/rules/byterover-rules.md
-.windsurf/rules/byterover-rules.md
-.cursor/rules/byterover-rules.mdc
-.kiro/steering/byterover-rules.md
-.qoder/rules/byterover-rules.md
-.augment/rules/byterover-rules.md
+unishark-academic-monitoring-dashboard*/

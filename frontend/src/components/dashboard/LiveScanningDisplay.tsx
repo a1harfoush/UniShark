@@ -8,7 +8,7 @@ interface LiveScanningDisplayProps {
   dashboardData?: any; // Add dashboard data to monitor for changes
 }
 
-export default function LiveScanningDisplay({ isScanning, dashboardData }: LiveScanningDisplayProps) {
+export default function LiveScanningDisplay({ isScanning }: LiveScanningDisplayProps) {
   const [logs, setLogs] = useState<string[]>([]);
   const [missionText, setMissionText] = useState("INITIALIZING SCAN PROTOCOL...");
   const [currentStep, setCurrentStep] = useState(0);
@@ -85,7 +85,7 @@ export default function LiveScanningDisplay({ isScanning, dashboardData }: LiveS
         {/* Header */}
         <div className="text-center">
           <h2 className="font-heading text-xl text-accent-primary mb-2">
-            // ACTIVE SCAN IN PROGRESS
+            {"// ACTIVE SCAN IN PROGRESS"}
           </h2>
           <div className="w-full bg-background-secondary/50 rounded-full h-2 mb-4">
             <div 
@@ -105,7 +105,7 @@ export default function LiveScanningDisplay({ isScanning, dashboardData }: LiveS
         {/* Live Log Terminal */}
         <div className="bg-background-secondary/80 p-4 rounded font-mono text-sm max-h-48 overflow-y-auto border">
           <div className="text-accent-primary mb-2 font-bold">
-            // REALTIME SCAN LOG
+            {"// REALTIME SCAN LOG"}
           </div>
           {logs.length === 0 ? (
             <p className="text-text-secondary animate-pulse">Initializing scan sequence...</p>

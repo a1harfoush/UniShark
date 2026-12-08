@@ -1,11 +1,10 @@
 // /frontend/src/app/(app)/dashboard/page.tsx
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useDashboardData } from "@/lib/hooks/useDashboardData";
 import { useLocalScrapeData } from "@/lib/hooks/useLocalScrapeData";
 import { useUserSpecificLocalStorage } from "@/lib/hooks/useUserSpecificLocalStorage";
-import { useHistoryStats, useAllHistoryData, useHistoryList } from "@/lib/hooks/useHistoryData";
+import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
 import OnboardingPrompt from "@/components/dashboard/OnboardingPrompt";
 import ScanProgress from "@/components/dashboard/ScanProgress";
 import ManualScanButton from "@/components/dashboard/ManualScanButton";
@@ -15,40 +14,43 @@ import TacticalScheduleWidget from "@/components/dashboard/TacticalScheduleWidge
 import LocalDataArchive from "@/components/dashboard/LocalDataArchive";
 
 import { useDashboard } from "@/lib/context/DashboardContext";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DashboardErrorBoundary,
   AbsenceErrorBoundary,
   ScanErrorBoundary
 } from "@/components/error-boundaries";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 10 * 60 * 1000,
-      gcTime: 30 * 60 * 1000,
-      refetchOnWindowFocus: false,
-      refetchOnMount: false,
-      refetchOnReconnect: false,
-      retry: 1,
-    },
-  },
-});
-
 function DashboardView() {
-  const { dashboardData, isLoading, isError, error, runManualScan, isScanning, scanLogs } = useDashboardData();
+  const { dashboardData, isLoading, isError, error, runManualScan, startTracking, isScanning, scanLogs } = useDashboardData();
   const { setIsScanning } = useDashboard();
+
+  const queuedTask = useRef<string | null>(null);
+  const [huntQueued, setHuntQueued] = useState(false);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("hunt") !== "started") {
+      if (queuedTask.current) startTracking(queuedTask.current);
+      return;
+    }
+    queuedTask.current = url.searchParams.get("taskId");
+    if (queuedTask.current) startTracking(queuedTask.current);
+    else setHuntQueued(true);
+    url.searchParams.delete("hunt");
+    url.searchParams.delete("taskId");
+    window.history.replaceState(null, "", url);
+  }, [startTracking]);
 
   useUserSpecificLocalStorage();
 
-  const { data: historyStats } = useHistoryStats();
   const { data: allHistoryData } = useAllHistoryData();
-  const { data: historyList } = useHistoryList();
 
   const localData = useLocalScrapeData(dashboardData?.last_scrape);
 
   useEffect(() => {
     setIsScanning(isScanning);
+    return () => setIsScanning(false);
   }, [isScanning, setIsScanning]);
 
   if (isLoading) {
@@ -80,7 +82,7 @@ function DashboardView() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 md:mb-4 gap-1 md:gap-2">
             <h1 className="font-heading text-lg md:text-xl lg:text-2xl xl:text-3xl text-text-heading"
                 style={{ textShadow: '0 0 8px rgba(255, 255, 255, 0.3)' }}>
-              // SHARK COMMAND CENTER
+              {"// SHARK COMMAND CENTER"}
             </h1>
             <div className="font-body text-xs text-accent-primary animate-pulse">
               [CORE_ACTIVE]
@@ -89,19 +91,24 @@ function DashboardView() {
           <div className="h-px bg-gradient-to-r from-transparent via-accent-primary to-transparent opacity-50"></div>
         </div>
 
-        {!dashboardData.is_onboarded ? (
+        {huntQueued && (
+          <p role="status" className="mb-4 border border-accent-primary/25 p-3 text-sm text-accent-primary">
+            Hunt queued. Results will appear in the mission archive when the scan completes.
+          </p>
+        )}
+        {!dashboardData.is_onboarded && !isScanning ? (
           <OnboardingPrompt />
         ) : (
           <div className="space-y-6">
-            {/* Top Row: Manual Hunt Protocol + Hunt Feed (equal height) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* 3-column grid: [Manual Hunt + KPIs stacked] | [Hunt Feed — narrow, full height] */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
               {/* Left: Manual Hunt Protocol + KPIs stacked */}
-              <div className="flex flex-col gap-4">
+              <div className="lg:col-span-2 flex flex-col gap-4">
                 <ScanErrorBoundary>
                   {isScanning ? (
                     <ScanProgress logs={scanLogs} />
                   ) : (
-                    <ManualScanButton onClick={() => runManualScan()} />
+                    <ManualScanButton onClick={() => { setHuntQueued(false); runManualScan(); }} />
                   )}
                 </ScanErrorBoundary>
 
@@ -121,8 +128,8 @@ function DashboardView() {
                 </AbsenceErrorBoundary>
               </div>
 
-              {/* Right: Hunt Feed — matches left column height */}
-              <div className="flex flex-col">
+              {/* Right: Hunt Feed — narrow column, fills height, independently scrollable */}
+              <div className="lg:col-span-1 flex flex-col" style={{ minHeight: 0 }}>
                 <HuntFeedTimeline
                   localData={localData}
                   dashboardData={dashboardData}
@@ -146,10 +153,8 @@ function DashboardView() {
 
 export default function DashboardPage() {
   return (
-    <QueryClientProvider client={queryClient}>
       <DashboardErrorBoundary section="Dashboard" enableRecovery={true}>
         <DashboardView />
       </DashboardErrorBoundary>
-    </QueryClientProvider>
   );
 }

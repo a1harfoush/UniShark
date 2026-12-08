@@ -1,13 +1,25 @@
 import type { Metadata } from "next";
+import { Fira_Code, Press_Start_2P, Share_Tech_Mono, VT323 } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { initializeErrorTracker } from "@/lib/error-tracker";
+import ScanlineOverlay from "@/components/ScanlineOverlay";
 
 initializeErrorTracker();
 
+const heading = Press_Start_2P({ subsets: ["latin"], weight: "400", variable: "--font-press-start", display: "swap", preload: false });
+const body = Fira_Code({ subsets: ["latin"], variable: "--font-fira-code", display: "swap", preload: false });
+const pixel = VT323({ subsets: ["latin"], weight: "400", variable: "--font-vt323", display: "swap" });
+const terminal = Share_Tech_Mono({ subsets: ["latin"], weight: "400", variable: "--font-share-tech", display: "swap" });
+
 export const metadata: Metadata = {
-  title: "UNI SHARK - Automated University Portal Monitoring",
-  description: "Advanced neural network for automated DULMS monitoring and real-time notifications",
+  title: "UniShark - DULMS Academic Monitoring System",
+  description: "Automated university portal monitoring for deadlines, absences, grades, registration changes, and useful alerts.",
+  openGraph: {
+    title: "UniShark - DULMS Academic Monitoring System",
+    description: "Monitor academic portal changes and turn them into clear dashboard signals and alerts.",
+    type: "website",
+  },
 };
 
 export default function RootLayout({
@@ -38,7 +50,7 @@ export default function RootLayout({
           colorSuccess: "#51CF66", // Success states
           colorWarning: "#FFD93D", // Warning states
           borderRadius: '0.125rem', // Sharper corners for cyber theme
-          fontFamily: '"Fira Code", monospace',
+          fontFamily: 'var(--font-fira-code), monospace',
         },
         elements: {
           card: {
@@ -49,20 +61,20 @@ export default function RootLayout({
           },
           headerTitle: {
             color: '#89DDFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontWeight: '700',
             fontSize: '1.5rem',
           },
           headerSubtitle: {
             color: '#C3E88D',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
           },
           formButtonPrimary: {
             backgroundColor: '#89DDFF',
             color: '#1A1A1D',
             border: '1px solid #89DDFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontWeight: '600',
             textTransform: 'uppercase',
             fontSize: '1rem',
@@ -75,7 +87,7 @@ export default function RootLayout({
             backgroundColor: '#252528',
             color: '#C3E88D',
             border: '1px solid #4A4A4D',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
             '&:hover': {
               backgroundColor: '#4A4A4D',
@@ -86,7 +98,7 @@ export default function RootLayout({
             backgroundColor: '#4A4A4D',
             color: '#FFFFFF',
             border: '2px solid #89DDFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
             fontWeight: '600',
             '&:hover': {
@@ -100,7 +112,7 @@ export default function RootLayout({
             backgroundColor: '#252528',
             border: '1px solid #4A4A4D',
             color: '#C3E88D',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
             '&:focus': {
               borderColor: '#89DDFF',
@@ -109,17 +121,17 @@ export default function RootLayout({
           },
           formFieldLabel: {
             color: '#C3E88D',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '0.9rem',
           },
           identityPreviewText: {
             color: '#FFFFFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
           },
           identityPreviewEditButton: {
             color: '#89DDFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
           },
           userButtonPopoverCard: {
@@ -128,7 +140,7 @@ export default function RootLayout({
           },
           userButtonPopoverActionButton: {
             color: '#FFFFFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
             '&:hover': {
               backgroundColor: '#4A4A4D',
@@ -137,12 +149,12 @@ export default function RootLayout({
           },
           footerActionText: {
             color: '#C3E88D',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
           },
           footerActionLink: {
             color: '#89DDFF',
-            fontFamily: '"Fira Code", monospace',
+            fontFamily: 'var(--font-fira-code), monospace',
             fontSize: '1rem',
             textDecoration: 'underline',
             '&:hover': {
@@ -167,19 +179,10 @@ export default function RootLayout({
       signInFallbackRedirectUrl="/dashboard"
       signUpFallbackRedirectUrl="/dashboard"
     >
-      <html lang="en">
-        <head>
-          <link rel="preconnect" href="https://fonts.googleapis.com" />
-          <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-          <link
-            href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&family=Press+Start+2P&family=VT323&display=swap"
-            rel="stylesheet"
-          />
-          <script async src="https://tally.so/widgets/embed.js"></script>
-        </head>
+      <html lang="en" className={`${heading.variable} ${body.variable} ${pixel.variable} ${terminal.variable}`}>
         <body className="bg-background-primary text-text-primary font-body">
           {/* Permanent scanline overlay for Terminal Glow aesthetic */}
-          <div className="scanline-overlay" />
+          <ScanlineOverlay />
           {children}
         </body>
       </html>

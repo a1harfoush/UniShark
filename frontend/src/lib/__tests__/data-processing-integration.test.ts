@@ -25,6 +25,8 @@ import {
 } from '../data-processing';
 
 describe('Data Processing Pipeline Integration Tests', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2025, 6, 18, 10) }));
+  afterEach(() => jest.useRealTimers());
   // Comprehensive test data that covers all scenarios
   const mockRawScrapedData = {
     quizzes: {
@@ -341,7 +343,7 @@ describe('Data Processing Pipeline Integration Tests', () => {
           {
             name: 'Due Today',
             course: 'Test Course',
-            closed_at: new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString() // 2 hours from now
+            closed_at: new Date(now.getTime() + 60 * 1000).toISOString()
           },
           {
             name: 'Due Tomorrow',

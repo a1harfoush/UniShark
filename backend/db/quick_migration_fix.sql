@@ -11,6 +11,10 @@ ADD COLUMN IF NOT EXISTS suspension_reason TEXT;
 ALTER TABLE user_credentials 
 ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMP WITH TIME ZONE;
 
+ALTER TABLE user_credentials
+ADD COLUMN IF NOT EXISTS notification_personality TEXT DEFAULT 'default'
+CHECK (notification_personality IN ('default', 'aggressive', 'lock-in', 'cute'));
+
 -- Create index for suspension queries
 CREATE INDEX IF NOT EXISTS idx_user_credentials_scraping_suspended 
 ON user_credentials (scraping_suspended);
@@ -51,4 +55,4 @@ CREATE INDEX IF NOT EXISTS idx_notification_dedup_notification_id ON notificatio
 SELECT column_name, data_type, is_nullable 
 FROM information_schema.columns 
 WHERE table_name = 'user_credentials' 
-AND column_name IN ('scraping_suspended', 'suspension_reason', 'suspended_at');
+AND column_name IN ('scraping_suspended', 'suspension_reason', 'suspended_at', 'notification_personality');
