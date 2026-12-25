@@ -764,6 +764,9 @@ describe('Data Processing Functions', () => {
   });
 
   describe('filterTargetsToday', () => {
+    beforeEach(() => jest.useFakeTimers({ now: new Date(2025, 6, 18, 10) }));
+    afterEach(() => jest.useRealTimers());
+
     it('should return 0 for null data', () => {
       expect(filterTargetsToday(null, null)).toBe(0);
     });
@@ -832,7 +835,7 @@ describe('Data Processing Functions', () => {
       expect(result).toBe(0);
     });
 
-    it('should count both assignments and quizzes due today', () => {
+    it('should count both assignments and quizzes only until their deadline today', () => {
       const today = new Date();
       today.setHours(18, 0, 0);
 
@@ -851,6 +854,9 @@ describe('Data Processing Functions', () => {
 
       const result = filterTargetsToday(localData, null);
       expect(result).toBe(2);
+
+      jest.setSystemTime(today);
+      expect(filterTargetsToday(localData, null)).toBe(0);
     });
   });
 });
