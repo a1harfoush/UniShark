@@ -6,7 +6,8 @@ Notification deduplication system to prevent sending duplicate notifications
 import logging
 import hashlib
 import time
-from typing import Dict, Optional
+from typing import Dict
+from postgrest.exceptions import APIError
 from db.supabase_client import get_supabase_client
 
 logger = logging.getLogger(__name__)
@@ -36,33 +37,39 @@ class NotificationDeduplicator:
             # Create a unique identifier for this notification
             notification_id = f"{self.user_id}:{notification_type}:{content_hash}"
             
-            # Check if we've sent this notification recently
-            cutoff_time = int(time.time()) - (self.dedup_window_minutes * 60)
-            
-            response = self.db.table('notification_dedup').select('sent_at').eq(
+            now = int(time.time())
+            cutoff_time = now - self.dedup_window_minutes * 60
+            rows = self.db.table('notification_dedup').select('sent_at').eq(
                 'notification_id', notification_id
-            ).gte('sent_at', cutoff_time).execute()
-            
-            if response.data:
-                logger.info(f"Duplicate notification blocked for user {self.user_id}: {notification_type}")
-                return False
-            
-            # Record this notification
+            ).limit(1).execute().data
+            if rows:
+                previous = rows[0]['sent_at']
+                if previous >= cutoff_time:
+                    return False
+                # Only one worker can refresh the expired claim.
+                renewed = self.db.table('notification_dedup').update({'sent_at': now}).eq(
+                    'notification_id', notification_id
+                ).eq('sent_at', previous).execute()
+                return bool(renewed.data)
+
             self.db.table('notification_dedup').insert({
                 'notification_id': notification_id,
                 'user_id': self.user_id,
                 'notification_type': notification_type,
                 'content_hash': content_hash,
-                'sent_at': int(time.time())
+                'sent_at': now,
             }).execute()
-            
             return True
-            
-        except Exception as e:
-            logger.error(f"Error in notification deduplication for user {self.user_id}: {e}")
-            # If deduplication fails, allow the notification to be sent
-            return True
-    
+        except APIError as exc:
+            if exc.code == "23505":  # A concurrent worker already claimed this notification.
+                return False
+            logger.error("Notification deduplication database error")
+        except Exception:
+            logger.error("Notification deduplication unavailable")
+        # Preserve delivery if the deduplication service is unavailable.
+        return True
+
+
     def generate_content_hash(self, content: Dict) -> str:
         """
         Generate a hash of notification content for deduplication

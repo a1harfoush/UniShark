@@ -40,7 +40,7 @@ export default function KPICard({ title, value, subtitle, href, isScanning, prio
               ? 'text-base text-text-primary' 
               : 'text-sm text-text-secondary'
           }`}>
-            // {title}
+            {"// "}{title}
           </h3>
           
           <div className="flex items-baseline justify-between">

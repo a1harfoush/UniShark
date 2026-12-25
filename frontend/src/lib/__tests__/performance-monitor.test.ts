@@ -3,7 +3,7 @@
  */
 
 import { performanceMonitor } from '../performance-monitor';
-import { OperationType } from '../logger';
+import { logger, OperationType } from '../logger';
 
 // Mock performance API
 const mockPerformance = {
@@ -165,7 +165,6 @@ describe('PerformanceMonitor', () => {
     it('should log memory snapshots', () => {
       performanceMonitor.logMemorySnapshot({ context: 'test' });
       
-      const { logger } = require('../logger');
       expect(logger.logPerformanceMetric).toHaveBeenCalledWith(
         OperationType.PERFORMANCE_METRIC,
         'memory_snapshot',
@@ -301,7 +300,6 @@ describe('PerformanceMonitor', () => {
       const timerId = performanceMonitor.startTimer(OperationType.SCRAPER_OPERATION);
       performanceMonitor.endTimer(timerId);
       
-      const { logger } = require('../logger');
       expect(logger.log).toHaveBeenCalledWith(
         expect.any(Number), // LogLevel.WARN
         OperationType.PERFORMANCE_METRIC,
@@ -325,7 +323,6 @@ describe('PerformanceMonitor', () => {
       mockPerformance.memory.usedJSHeapSize = 16000000;
       performanceMonitor.endTimer(timerId);
       
-      const { logger } = require('../logger');
       expect(logger.log).toHaveBeenCalledWith(
         expect.any(Number), // LogLevel.WARN
         OperationType.PERFORMANCE_METRIC,

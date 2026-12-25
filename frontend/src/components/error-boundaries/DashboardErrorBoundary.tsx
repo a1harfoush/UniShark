@@ -117,8 +117,7 @@ export class DashboardErrorBoundary extends Component<Props, State> {
   private tryAlternativeRecovery = async () => {
     const strategies = [
       'clearCorruptedData',
-      'resetToDefaults',
-      'refreshFromServer'
+      'resetToDefaults'
     ];
 
     for (const strategy of strategies) {
@@ -131,9 +130,6 @@ export class DashboardErrorBoundary extends Component<Props, State> {
             break;
           case 'resetToDefaults':
             await this.dataRecoveryEngine.resetToDefaults();
-            break;
-          case 'refreshFromServer':
-            await this.dataRecoveryEngine.refreshFromServer();
             break;
         }
 

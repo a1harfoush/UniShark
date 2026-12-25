@@ -45,6 +45,8 @@ def setup_production_logging():
     logging.getLogger('uvicorn').setLevel(logging.INFO)
     logging.getLogger('uvicorn.access').setLevel(logging.INFO)
     logging.getLogger('celery').setLevel(logging.INFO)
+    logging.getLogger('httpx').setLevel(logging.WARNING)
+    logging.getLogger('httpcore').setLevel(logging.WARNING)
     
     logger.info("Production logging configured with Cairo timezone")
     return logger

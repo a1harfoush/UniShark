@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/Card";
 import * as Accordion from '@radix-ui/react-accordion';
 import { ChevronDownIcon } from '@radix-ui/react-icons';
 import { cn } from "@/lib/utils";
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { extractAllCourses } from "@/lib/data-processing";
 
 // Define interfaces for our data structures for type safety
@@ -25,8 +25,41 @@ interface Assignment {
     grade?: string;
 }
 
+interface GradeRecord {
+    course?: string;
+    name?: string;
+    grade?: string;
+    type?: string;
+    firstSeen?: string;
+    date?: string;
+    closed_at?: string;
+}
+
+interface AbsenceRecord {
+    course?: string;
+    date?: string;
+    type?: string;
+    status?: string;
+}
+
+interface SelectedScrapeData {
+    quizzes?: {
+        courses_found_on_page?: string[];
+        quizzes_with_results?: Quiz[];
+        quizzes_without_results?: Quiz[];
+    };
+    assignments?: {
+        courses_found_on_page?: string[];
+        assignments?: Assignment[];
+    };
+    absences?: {
+        absences?: AbsenceRecord[];
+    };
+    grades?: GradeRecord[];
+}
+
 interface DataAccordionViewProps {
-    selectedScrapeData: any;
+    selectedScrapeData: SelectedScrapeData | null;
     isLoading?: boolean;
     showingCachedData?: boolean;
 }
@@ -59,7 +92,9 @@ const AccordionContent = React.forwardRef<HTMLDivElement, React.ComponentPropsWi
 ));
 AccordionContent.displayName = Accordion.Content.displayName;
 
-const DataTable = ({ columns, data, emptyMessage }: { columns: string[], data: any[], emptyMessage: string }) => {
+type TableRow = Record<string, string | number | null | undefined>;
+
+const DataTable = ({ columns, data, emptyMessage }: { columns: string[]; data: TableRow[]; emptyMessage: string }) => {
     if (!data || data.length === 0) {
         return (
             <div className="text-center py-8 text-text-secondary font-mono">
@@ -85,7 +120,7 @@ const DataTable = ({ columns, data, emptyMessage }: { columns: string[], data: a
                         <tr key={index} className="border-b border-background-secondary/50 hover:bg-background-secondary/30">
                             {columns.map((col) => (
                                 <td key={col} className="py-2 px-3 text-text-primary">
-                                    {item[col.toLowerCase().replace(' ', '_')] || '-'}
+                                    {item[col.toLowerCase().replaceAll(' ', '_')] || '-'}
                                 </td>
                             ))}
                         </tr>
@@ -146,15 +181,34 @@ export default function DataAccordionView({ selectedScrapeData, isLoading, showi
         due_date: assignment.closed_at || '-'
     }));
 
-    const grades = [
+    const derivedGrades = [
         ...(selectedScrapeData.quizzes?.quizzes_with_results || []),
         ...(selectedScrapeData.assignments?.assignments || [])
     ].filter((item: Quiz | Assignment) => item.grade).map((item: Quiz | Assignment) => ({
         course: item.course,
         name: item.name,
-        grade: item.grade,
-        type: 'submission_status' in item ? 'Assignment' : 'Quiz' // Differentiate by a unique property
+        grade: item.grade || '-',
+        type: 'submission_status' in item ? 'Assignment' : 'Quiz',
+        date: 'closed_at' in item ? item.closed_at || '-' : '-'
     }));
+
+    const explicitGrades = (Array.isArray(selectedScrapeData.grades) ? selectedScrapeData.grades : []).map((grade: GradeRecord) => ({
+        course: grade.course || '-',
+        name: grade.name || '-',
+        grade: grade.grade || '-',
+        type: grade.type || 'Gradebook',
+        date: grade.firstSeen || grade.date || grade.closed_at || '-'
+    }));
+
+    const gradeMap = new Map<string, { course: string; name: string; grade: string; type: string; date: string }>();
+    [...explicitGrades, ...derivedGrades].forEach((grade) => {
+        const key = `${grade.course}|${grade.name}|${grade.type}|${grade.grade}`;
+        if (!gradeMap.has(key)) {
+            gradeMap.set(key, grade);
+        }
+    });
+    const grades = Array.from(gradeMap.values());
+    const absenceEntries = selectedScrapeData?.absences?.absences || [];
 
     return (
         <Card className="p-4 md:p-6 mb-6 md:mb-8 relative overflow-hidden">
@@ -234,11 +288,11 @@ export default function DataAccordionView({ selectedScrapeData, isLoading, showi
                 {grades.length > 0 && (
                     <Accordion.Item value="grades" className="border-b border-accent-primary/20">
                         <AccordionTrigger>
-                            {`// GRADE_SUMMARY (${grades.length})`}
+                            {`// GRADES_DATA_ANALYSIS (${grades.length})`}
                         </AccordionTrigger>
                         <AccordionContent>
                             <DataTable 
-                                columns={['Course', 'Name', 'Grade', 'Type']}
+                                columns={['Course', 'Name', 'Grade', 'Type', 'Date']}
                                 data={grades}
                                 emptyMessage="No grades found in this scan"
                             />
@@ -249,13 +303,13 @@ export default function DataAccordionView({ selectedScrapeData, isLoading, showi
                 {/* Add Absences Section */}
                 <Accordion.Item value="absences" className="border-b border-accent-primary/20">
                     <AccordionTrigger>
-                        {`// ABSENCE_ANALYSIS (${selectedScrapeData?.absences?.absences?.length || 0})`}
+                        {`// ABSENCE_ANALYSIS (${absenceEntries.length})`}
                     </AccordionTrigger>
                     <AccordionContent>
-                        {selectedScrapeData?.absences?.absences?.length > 0 ? (
+                        {absenceEntries.length > 0 ? (
                             <DataTable 
                                 columns={['Course', 'Date', 'Type', 'Status']}
-                                data={selectedScrapeData.absences.absences.map((absence: any) => ({
+                                data={absenceEntries.map((absence: AbsenceRecord) => ({
                                     course: absence.course || '-',
                                     date: absence.date || '-',
                                     type: absence.type || '-',

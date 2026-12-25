@@ -84,19 +84,19 @@ const LocalDataArchive = React.memo<LocalDataArchiveProps>(({
         // Get the last scrape date from MISSION_LOG_ARCHIVE (historyList) instead of dashboard data
         const lastScrapedAt = historyList && historyList.length > 0
             ? historyList[0].scraped_at  // Most recent scrape from history
-            : dashboardData?.last_scrape?.scraped_at || new Date().toISOString();
+            : dashboardData?.last_scrape?.scraped_at || localData?.lastUpdated;
 
         return {
-            totalCourses: historyStats?.total_courses || 0,
-            totalQuizzes: historyStats?.total_quizzes || 0,
-            totalAssignments: historyStats?.total_assignments || 0,
+            totalCourses: historyStats?.total_courses ?? allHistoryData?.courses.length ?? localData?.courses?.length ?? 0,
+            totalQuizzes: historyStats?.total_quizzes ?? allHistoryData?.quizzes.length ?? localData?.quizzes?.length ?? 0,
+            totalAssignments: historyStats?.total_assignments ?? allHistoryData?.assignments.length ?? localData?.assignments?.length ?? 0,
             totalScrapes,
             successfulScrapes,
             lastUpdated: lastScrapedAt,
             dataIntegrity,
             operationalStatus
         };
-    }, [historyStats, allHistoryData, dashboardData, historyList]);
+    }, [historyStats, allHistoryData, dashboardData, historyList, localData]);
 
     const isLoading = statsLoading || dataLoading || listLoading;
 
@@ -130,7 +130,7 @@ const LocalDataArchive = React.memo<LocalDataArchiveProps>(({
                     </Link>
                 </header>
 
-                <main aria-labelledby="local-data-archive-title">
+                <section aria-labelledby="local-data-archive-title">
                     {/* Stats Grid */}
                     <section
                         className="grid grid-cols-2 md:grid-cols-6 gap-4 mb-6"
@@ -262,7 +262,7 @@ const LocalDataArchive = React.memo<LocalDataArchiveProps>(({
                             </div>
                         )}
                     </section>
-                </main>
+                </section>
             </div>
         </Card>
     );

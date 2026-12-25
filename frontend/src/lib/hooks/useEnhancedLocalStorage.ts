@@ -68,43 +68,10 @@ export function useEnhancedLocalStorage(remoteData?: any): UseEnhancedLocalStora
   const migrationManagerRef = useRef<DataMigrationManager | null>(null);
   const lastProcessedDataRef = useRef<string>('');
 
-  // Initialize managers when userId changes
-  useEffect(() => {
-    if (!userId) {
-      storageManagerRef.current = null;
-      migrationManagerRef.current = null;
-      setData(null);
-      setIsLoading(false);
-      return;
-    }
-
-    storageManagerRef.current = new EnhancedLocalStorageManager(userId);
-    migrationManagerRef.current = new DataMigrationManager(userId);
-    
-    // Check migration status
-    const needsMigration = isMigrationNeeded(userId);
-    setMigrationStatus(prev => ({
-      ...prev,
-      needsMigration
-    }));
-    
-    // Load initial data
-    loadData();
-  }, [userId]);
-
-  // Handle remote data updates
-  useEffect(() => {
-    if (!remoteData || !userId || !storageManagerRef.current) return;
-    
-    // Prevent duplicate processing
-    const dataHash = JSON.stringify(remoteData).slice(0, 50);
-    if (lastProcessedDataRef.current === dataHash) {
-      return;
-    }
-    lastProcessedDataRef.current = dataHash;
-    
-    handleRemoteDataUpdate(remoteData);
-  }, [remoteData, userId]);
+  const logOperation = useCallback((operation: string, success: boolean, duration: number, metadata?: any) => {
+    // This would be handled by the storage manager internally
+    console.log(`Operation ${operation}: ${success ? 'SUCCESS' : 'FAILED'} (${duration}ms)`, metadata);
+  }, []);
 
   /**
    * Loads data from enhanced local storage
@@ -219,7 +186,46 @@ export function useEnhancedLocalStorage(remoteData?: any): UseEnhancedLocalStora
       
       console.error('Error handling remote data update:', err);
     }
-  }, [data]);
+  }, [data, logOperation]);
+
+  // Initialize managers when userId changes
+  useEffect(() => {
+    if (!userId) {
+      storageManagerRef.current = null;
+      migrationManagerRef.current = null;
+      setData(null);
+      setIsLoading(false);
+      return;
+    }
+
+    lastProcessedDataRef.current = "";
+    storageManagerRef.current = new EnhancedLocalStorageManager(userId);
+    migrationManagerRef.current = new DataMigrationManager(userId);
+
+    // Check migration status
+    const needsMigration = isMigrationNeeded(userId);
+    setMigrationStatus(prev => ({
+      ...prev,
+      needsMigration
+    }));
+
+    // Load initial data
+    loadData();
+  }, [userId, loadData]);
+
+  // Handle remote data updates
+  useEffect(() => {
+    if (!remoteData || !userId || !storageManagerRef.current) return;
+
+    // Prevent duplicate processing
+    const dataHash = JSON.stringify(remoteData).slice(0, 50);
+    if (lastProcessedDataRef.current === dataHash) {
+      return;
+    }
+    lastProcessedDataRef.current = dataHash;
+
+    handleRemoteDataUpdate(remoteData);
+  }, [remoteData, userId, handleRemoteDataUpdate]);
 
   /**
    * Updates data manually
@@ -247,7 +253,7 @@ export function useEnhancedLocalStorage(remoteData?: any): UseEnhancedLocalStora
       setError(err instanceof Error ? err.message : 'Failed to update data');
       return false;
     }
-  }, []);
+  }, [logOperation]);
 
   /**
    * Creates a backup of current data
@@ -407,13 +413,7 @@ export function useEnhancedLocalStorage(remoteData?: any): UseEnhancedLocalStora
     }
   }, []);
 
-  /**
-   * Logs an operation (helper function)
-   */
-  const logOperation = useCallback((operation: string, success: boolean, duration: number, metadata?: any) => {
-    // This would be handled by the storage manager internally
-    console.log(`Operation ${operation}: ${success ? 'SUCCESS' : 'FAILED'} (${duration}ms)`, metadata);
-  }, []);
+
 
   // Derived values
   const reliability = data?.reliability || null;

@@ -11,7 +11,7 @@ interface ScanProgressProps {
 
 export default function ScanProgress({ logs }: ScanProgressProps) {
   const { scanProgress } = useDashboard();
-  const [scanStartTime, setScanStartTime] = useState<Date | null>(null);
+  const [, setScanStartTime] = useState<Date | null>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
   const logsEndRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -55,7 +55,7 @@ export default function ScanProgress({ logs }: ScanProgressProps) {
       
       <div className="p-4 md:p-6">
         <h2 className="font-heading text-lg md:text-xl text-accent-primary mb-4 text-center animate-flicker" style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-          // HUNT IN PROGRESS
+          {"// HUNT IN PROGRESS"}
         </h2>
         
         {/* Progress Bar */}
@@ -143,7 +143,7 @@ export default function ScanProgress({ logs }: ScanProgressProps) {
                 🦈 DEEP SEA HUNT IN PROGRESS...
               </p>
               <p className="font-mono text-xs text-text-secondary mb-3">
-                Help us improve the shark's hunting abilities
+                Help us improve the shark&apos;s hunting abilities
               </p>
               <TestimonialButton 
                 variant="primary" 

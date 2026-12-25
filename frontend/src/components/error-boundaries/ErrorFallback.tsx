@@ -135,6 +135,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({
         </div>
 
         {/* Technical Details (Collapsible) */}
+        {process.env.NODE_ENV === "development" && (
         <details className="mt-4">
           <summary className="text-sm cursor-pointer hover:opacity-80">
             Technical Details
@@ -157,6 +158,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({
             )}
           </div>
         </details>
+        )}
       </div>
     </div>
   );

@@ -3,17 +3,61 @@
 
 import { useState } from 'react';
 import * as React from 'react';
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LifetimeArchiveStats from "@/components/history/LifetimeArchiveStats";
 import DataAccordionView from "@/components/history/DataAccordionView";
 import ScrapeHistoryLog from "@/components/history/ScrapeHistoryLog";
+import DashboardGrid from "@/components/DashboardGrid";
 import { useUserSpecificLocalStorage } from "@/lib/hooks/useUserSpecificLocalStorage";
 import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
 
-const queryClient = new QueryClient();
+type SelectedScrapeData = {
+    quizzes?: {
+        courses_found_on_page?: string[];
+        quizzes_with_results?: Array<{
+            course: string;
+            name: string;
+            grade?: string;
+            closed_at?: string;
+        }>;
+        quizzes_without_results?: Array<{
+            course: string;
+            name: string;
+            grade?: string;
+            closed_at?: string;
+        }>;
+    };
+    assignments?: {
+        courses_found_on_page?: string[];
+        assignments?: Array<{
+            course: string;
+            name: string;
+            submission_status?: string;
+            grading_status?: string;
+            closed_at?: string;
+            grade?: string;
+        }>;
+    };
+    absences?: {
+        absences?: Array<{
+            course?: string;
+            date?: string;
+            type?: string;
+            status?: string;
+        }>;
+    };
+    grades?: Array<{
+        course?: string;
+        name?: string;
+        grade?: string;
+        type?: string;
+        firstSeen?: string;
+        date?: string;
+        closed_at?: string;
+    }>;
+};
 
 function HistoryView() {
-    const [selectedScrapeData, setSelectedScrapeData] = useState<any>(null);
+    const [selectedScrapeData, setSelectedScrapeData] = useState<SelectedScrapeData | null>(null);
     const [isLoadingDetails, setIsLoadingDetails] = useState(false);
     const [showingCachedData, setShowingCachedData] = useState(true);
     
@@ -39,12 +83,13 @@ function HistoryView() {
                 },
                 absences: {
                     absences: allData.absences || []
-                }
+                },
+                grades: allData.grades || []
             });
         }
     }, [allData, showingCachedData]);
 
-    const handleViewDetails = async (scrapeId: string, scrapeData: any) => {
+    const handleViewDetails = async (_scrapeId: string, scrapeData: SelectedScrapeData) => {
         setIsLoadingDetails(true);
         setShowingCachedData(false);
         setSelectedScrapeData(scrapeData);
@@ -68,7 +113,7 @@ function HistoryView() {
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 md:mb-4 gap-1 md:gap-2">
                         <h1 className="font-heading text-lg md:text-xl lg:text-2xl xl:text-3xl text-text-heading"
                             style={{ textShadow: '0 0 8px rgba(255, 255, 255, 0.3)' }}>
-                            // MISSION ARCHIVE DATABASE
+                            {"// MISSION ARCHIVE DATABASE"}
                         </h1>
                         <div className="font-body text-xs text-accent-primary">
                             [HISTORICAL_DATA_STREAM]
@@ -79,6 +124,9 @@ function HistoryView() {
                 
                 {/* Lifetime Archive Statistics */}
                 <LifetimeArchiveStats />
+
+                {/* Mission Control Telemetry */}
+                <DashboardGrid />
                 
                 {/* Data Accordion View */}
                 <DataAccordionView 
@@ -97,8 +145,6 @@ function HistoryView() {
 
 export default function HistoryPage() {
     return (
-        <QueryClientProvider client={queryClient}>
             <HistoryView />
-        </QueryClientProvider>
     );
 }

@@ -93,7 +93,7 @@ CLERK_WEBHOOK_SIGNING_SECRET=whsec_your-webhook-secret
 DISCORD_FEEDBACK_WEBHOOK_URL=https://discord.com/api/webhooks/your-webhook
 TELEGRAM_BOT_TOKEN=your-telegram-bot-token
 BREVO_API_KEY=your-brevo-api-key
-BREVO_SENDER_EMAIL=alerts@unishark.site
+BREVO_SENDER_EMAIL=alerts@your-verified-domain.example
 BREVO_SENDER_NAME=UniShark
 
 # Task Queue

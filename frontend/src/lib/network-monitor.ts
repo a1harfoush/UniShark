@@ -168,7 +168,7 @@ export class NetworkMonitor {
     window.addEventListener('offline', this.handleOffline.bind(this));
 
     // Listen for connection changes
-    if ('connection' in navigator) {
+    if (typeof navigator !== 'undefined' && 'connection' in navigator) {
       const connection = (navigator as any).connection;
       connection?.addEventListener('change', this.handleConnectionChange.bind(this));
     }

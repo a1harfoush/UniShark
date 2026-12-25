@@ -12,9 +12,9 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          "relative bg-background-secondary/80 border border-state-disabled rounded-sm p-4 md:p-6 shadow-lg backdrop-blur-sm",
-          "before:content-[''] before:absolute before:w-3 before:h-3 md:before:w-4 md:before:h-4 before:top-[-1px] before:left-[-1px] before:border-l-2 before:border-t-2 before:border-text-secondary",
-          "after:content-[''] after:absolute after:w-3 after:h-3 md:after:w-4 md:after:h-4 after:bottom-[-1px] after:right-[-1px] after:border-r-2 after:border-b-2 after:border-text-secondary",
+          "relative bg-background-secondary/80 border border-state-disabled rounded-sm shadow-lg backdrop-blur-sm",
+          "before:content-[''] before:absolute before:w-3 before:h-3 md:before:w-4 md:before:h-4 before:top-[-1px] before:left-[-1px] before:border-l-2 before:border-t-2 before:border-text-secondary before:pointer-events-none",
+          "after:content-[''] after:absolute after:w-3 after:h-3 md:after:w-4 md:after:h-4 after:bottom-[-1px] after:right-[-1px] after:border-r-2 after:border-b-2 after:border-text-secondary after:pointer-events-none",
           "transition-all duration-300",
           interactive && "hover:border-accent-primary hover:shadow-glow-primary hover:before:border-accent-primary hover:after:border-accent-primary",
           className

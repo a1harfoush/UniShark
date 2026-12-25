@@ -5,7 +5,6 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useHistoryDetail } from '@/lib/hooks/useHistoryData';
 import { Cross2Icon } from '@radix-ui/react-icons';
-import { Card } from '../ui/Card';
 
 interface TerminalModalProps {
     scrapeId: string | null;
@@ -102,7 +101,7 @@ export default function TerminalModal({ scrapeId, isOpen, onClose }: TerminalMod
                 <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex flex-col w-full max-w-4xl h-[80vh] -translate-x-1/2 -translate-y-1/2 gap-4 border-2 border-accent-primary/50 bg-background-secondary shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-lg">
                     <div className="flex items-center justify-between p-2 border-b border-accent-primary/50 flex-shrink-0">
                         <Dialog.Title className="font-heading text-lg text-text-heading">
-                            // SCRAPE_LOG_ID: {scrapeId}
+                            {"// SCRAPE_LOG_ID: "}{scrapeId}
                         </Dialog.Title>
                         <Dialog.Close asChild>
                             <button className="text-text-secondary hover:text-accent-primary" aria-label="Close">

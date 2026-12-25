@@ -1,67 +1,56 @@
 // /frontend/src/app/(app)/dashboard/page.tsx
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useDashboardData } from "@/lib/hooks/useDashboardData";
 import { useLocalScrapeData } from "@/lib/hooks/useLocalScrapeData";
 import { useUserSpecificLocalStorage } from "@/lib/hooks/useUserSpecificLocalStorage";
-import { useHistoryStats, useAllHistoryData, useHistoryList } from "@/lib/hooks/useHistoryData";
+import { useAllHistoryData } from "@/lib/hooks/useHistoryData";
 import OnboardingPrompt from "@/components/dashboard/OnboardingPrompt";
 import ScanProgress from "@/components/dashboard/ScanProgress";
 import ManualScanButton from "@/components/dashboard/ManualScanButton";
-import KPICard from "@/components/dashboard/KPICard";
-import NotificationFeed from "@/components/dashboard/NotificationFeed";
-import UpcomingTargets from "@/components/dashboard/UpcomingTargets";
-import AbsenceTracker from "@/components/dashboard/AbsenceTracker";
+import HuntFeedTimeline from "@/components/dashboard/HuntFeedTimeline";
+import AbsenceProgressWidget from "@/components/dashboard/AbsenceProgressWidget";
+import TacticalScheduleWidget from "@/components/dashboard/TacticalScheduleWidget";
 import LocalDataArchive from "@/components/dashboard/LocalDataArchive";
-import AutomationStatus from "@/components/dashboard/AutomationStatus";
 
 import { useDashboard } from "@/lib/context/DashboardContext";
-import { useEffect } from "react";
-import { filterTargetsToday } from "@/lib/data-processing";
-import { 
+import { useEffect, useRef, useState } from "react";
+import {
   DashboardErrorBoundary,
-  KPIErrorBoundary,
-  NotificationErrorBoundary,
-  TargetsErrorBoundary,
   AbsenceErrorBoundary,
-  ArchiveErrorBoundary,
   ScanErrorBoundary
 } from "@/components/error-boundaries";
 
-
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 10 * 60 * 1000, // 10 minutes
-      gcTime: 30 * 60 * 1000, // 30 minutes
-      refetchOnWindowFocus: false,
-      refetchOnMount: false,
-      refetchOnReconnect: false,
-      retry: 1,
-    },
-  },
-});
-
 function DashboardView() {
-  const { dashboardData, isLoading, isError, error, runManualScan, isScanning, scanLogs } = useDashboardData();
+  const { dashboardData, isLoading, isError, error, runManualScan, startTracking, isScanning, scanLogs } = useDashboardData();
   const { setIsScanning } = useDashboard();
-  
-  // Ensure user-specific localStorage
+
+  const queuedTask = useRef<string | null>(null);
+  const [huntQueued, setHuntQueued] = useState(false);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("hunt") !== "started") {
+      if (queuedTask.current) startTracking(queuedTask.current);
+      return;
+    }
+    queuedTask.current = url.searchParams.get("taskId");
+    if (queuedTask.current) startTracking(queuedTask.current);
+    else setHuntQueued(true);
+    url.searchParams.delete("hunt");
+    url.searchParams.delete("taskId");
+    window.history.replaceState(null, "", url);
+  }, [startTracking]);
+
   useUserSpecificLocalStorage();
-  
-  // Fetch history data similar to history page for consistency
-  const { data: historyStats } = useHistoryStats();
+
   const { data: allHistoryData } = useAllHistoryData();
-  const { data: historyList } = useHistoryList();
-  
-  // Integrate local storage with dashboard data
+
   const localData = useLocalScrapeData(dashboardData?.last_scrape);
 
-  // Update the context when the scanning state changes
   useEffect(() => {
     setIsScanning(isScanning);
+    return () => setIsScanning(false);
   }, [isScanning, setIsScanning]);
 
   if (isLoading) {
@@ -79,21 +68,21 @@ function DashboardView() {
   return (
     <div className="min-h-screen grid-background relative">
       {/* Scanline overlay */}
-      <div 
+      <div
         className="absolute inset-0 pointer-events-none opacity-10"
         style={{
           backgroundImage: 'linear-gradient(rgba(18, 18, 18, 0.5) 50%, rgba(0, 0, 0, 0.25) 50%)',
           backgroundSize: '100% 4px'
         }}
       />
-      
+
       <div className="relative z-10 p-4 md:p-6">
         {/* Enhanced Header */}
         <div className="mb-4 md:mb-6 lg:mb-8">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 md:mb-4 gap-1 md:gap-2">
             <h1 className="font-heading text-lg md:text-xl lg:text-2xl xl:text-3xl text-text-heading"
                 style={{ textShadow: '0 0 8px rgba(255, 255, 255, 0.3)' }}>
-              // SHARK COMMAND CENTER
+              {"// SHARK COMMAND CENTER"}
             </h1>
             <div className="font-body text-xs text-accent-primary animate-pulse">
               [CORE_ACTIVE]
@@ -101,84 +90,62 @@ function DashboardView() {
           </div>
           <div className="h-px bg-gradient-to-r from-transparent via-accent-primary to-transparent opacity-50"></div>
         </div>
-      
-      {!dashboardData.is_onboarded ? (
-        <OnboardingPrompt />
-      ) : (
-        <div className="space-y-6">
-          {/* Scan Progress - Top Priority */}
-          <ScanErrorBoundary>
-            {isScanning ? (
-                <ScanProgress logs={scanLogs} />
-            ) : (
-                <ManualScanButton onClick={() => runManualScan()} />
-            )}
-          </ScanErrorBoundary>
-          
-          {/* KPI Cards - Key Metrics */}
-          <KPIErrorBoundary>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <KPICard 
-                title="TARGETS_TODAY" 
-                value={filterTargetsToday(allHistoryData || localData, dashboardData)} 
-                subtitle="DUE IN 24H"
-                href="/history"
-                priority={filterTargetsToday(allHistoryData || localData, dashboardData) > 0 ? "high" : "low"}
-              />
-              <KPICard 
-                title="TOTAL_ABSENCES" 
-                value={allHistoryData?.absences?.length || localData?.absences?.length || dashboardData.stats.new_absences || 0} 
-                subtitle="DETECTED"
-                href="/history"
-                priority={(allHistoryData?.absences?.length || localData?.absences?.length || dashboardData.stats.new_absences || 0) > 3 ? "high" : "medium"}
-              />
-              <KPICard 
-                title="TOTAL_SCRAPES" 
-                value={dashboardData.stats.total_scrapes || 0} 
-                subtitle={`${dashboardData.stats.successful_scrapes || 0} SUCCESSFUL`}
-                href="/history"
-                priority="low"
-              />
-              <AutomationStatus />
-            </div>
-          </KPIErrorBoundary>
-          
-          {/* Data Panels */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-            <NotificationErrorBoundary>
-              <NotificationFeed
-                localData={localData}
-                dashboardData={dashboardData}
-                isScanning={isScanning}
-              />
-            </NotificationErrorBoundary>
-            <TargetsErrorBoundary>
-              <UpcomingTargets
-                localData={localData}
-                dashboardData={dashboardData}
-                isScanning={isScanning}
-              />
-            </TargetsErrorBoundary>
-            <div className="md:col-span-2 lg:col-span-1">
-              <AbsenceErrorBoundary>
-                <AbsenceTracker
-                  absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.scraped_data?.absences?.absences || []}
+
+        {huntQueued && (
+          <p role="status" className="mb-4 border border-accent-primary/25 p-3 text-sm text-accent-primary">
+            Hunt queued. Results will appear in the mission archive when the scan completes.
+          </p>
+        )}
+        {!dashboardData.is_onboarded && !isScanning ? (
+          <OnboardingPrompt />
+        ) : (
+          <div className="space-y-6">
+            {/* 3-column grid: [Manual Hunt + KPIs stacked] | [Hunt Feed — narrow, full height] */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+              {/* Left: Manual Hunt Protocol + KPIs stacked */}
+              <div className="lg:col-span-2 flex flex-col gap-4">
+                <ScanErrorBoundary>
+                  {isScanning ? (
+                    <ScanProgress logs={scanLogs} />
+                  ) : (
+                    <ManualScanButton onClick={() => { setHuntQueued(false); runManualScan(); }} />
+                  )}
+                </ScanErrorBoundary>
+
+                {/* Key Metrics — Tactical + Absence Overview */}
+                <AbsenceErrorBoundary>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <TacticalScheduleWidget
+                      localData={localData}
+                      dashboardData={dashboardData}
+                      isScanning={isScanning}
+                    />
+                    <AbsenceProgressWidget
+                      absences={allHistoryData?.absences || localData?.absences || dashboardData?.last_scrape?.absences?.absences || []}
+                      isScanning={isScanning}
+                    />
+                  </div>
+                </AbsenceErrorBoundary>
+              </div>
+
+              {/* Right: Hunt Feed — narrow column, fills height, independently scrollable */}
+              <div className="lg:col-span-1 flex flex-col" style={{ minHeight: 0 }}>
+                <HuntFeedTimeline
+                  localData={localData}
+                  dashboardData={dashboardData}
                   isScanning={isScanning}
                 />
-              </AbsenceErrorBoundary>
+              </div>
             </div>
-          </div>
-          
-          {/* Local Data Archive - Footer */}
-          <ArchiveErrorBoundary>
-            <LocalDataArchive 
+
+            {/* Local Data Archive — Footer */}
+            <LocalDataArchive
               localData={localData}
               dashboardData={dashboardData}
               isScanning={isScanning}
             />
-          </ArchiveErrorBoundary>
-        </div>
-      )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -186,10 +153,8 @@ function DashboardView() {
 
 export default function DashboardPage() {
   return (
-    <QueryClientProvider client={queryClient}>
       <DashboardErrorBoundary section="Dashboard" enableRecovery={true}>
         <DashboardView />
       </DashboardErrorBoundary>
-    </QueryClientProvider>
   );
 }

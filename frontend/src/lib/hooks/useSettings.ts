@@ -4,19 +4,21 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 
 // This should match the Pydantic model in the backend
-type UserSettings = {
+export type UserSettings = {
   dulms_username?: string;
   dulms_password?: string;
   fcb_api_key?: string;
   nopecha_api_key?: string;
   discord_webhook?: string;
   is_automation_active?: boolean;
+  scraping_suspended?: boolean;
   check_interval_hours?: number;
   deadline_notifications?: boolean;
   notify_via_email?: boolean;
   notify_via_telegram?: boolean;
   telegram_chat_id?: string;
   deadline_reminder_hours?: number;
+  notification_personality?: string;
 };
 
 export function useSettings() {
@@ -42,7 +44,11 @@ export function useSettings() {
     enabled: !!userId,
   });
 
-  const { mutate: updateSettings, isPending: isUpdating } = useMutation({
+  const {
+    mutate: updateSettings,
+    mutateAsync: updateSettingsAsync,
+    isPending: isUpdating,
+  } = useMutation({
     mutationFn: async (newSettings: UserSettings) => {
       const token = await getToken();
       const response = await fetch("/api/settings", {
@@ -60,13 +66,27 @@ export function useSettings() {
       return response.json();
     },
     onSuccess: () => {
-      toast.success("Settings saved successfully!");
-      queryClient.invalidateQueries({ queryKey: ["settings", userId] });
+      void queryClient.invalidateQueries({ queryKey: ["settings", userId] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboardData", userId] });
     },
     onError: (error) => {
       toast.error(`Error: ${error.message}`);
     },
   });
 
-  return { settings, isLoading, isError, updateSettings, isUpdating };
+  async function resetSuspension() {
+    const token = await getToken();
+    const response = await fetch("/api/errors/reset-suspension", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      throw new Error(response.status === 429
+        ? "Please wait before resetting suspension again."
+        : "Could not reset suspension. Your settings were saved.");
+    }
+    await queryClient.invalidateQueries({ queryKey: ["settings", userId] });
+  }
+
+  return { settings, isLoading, isError, updateSettings, updateSettingsAsync, isUpdating, resetSuspension };
 }

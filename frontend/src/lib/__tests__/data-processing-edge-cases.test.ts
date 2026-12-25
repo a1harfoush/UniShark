@@ -102,6 +102,7 @@ describe('Data Processing Edge Cases', () => {
 
   describe('isWithinTimeframe edge cases', () => {
     it('should handle exact boundary conditions', () => {
+      jest.useFakeTimers();
       const now = new Date();
       
       // Exactly 7 days from now
@@ -111,6 +112,7 @@ describe('Data Processing Edge Cases', () => {
       // One millisecond over 7 days
       const justOverSevenDays = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000 + 1);
       expect(isWithinTimeframe(justOverSevenDays.toISOString(), 7)).toBe(false);
+      jest.useRealTimers();
     });
 
     it('should handle zero timeframe', () => {
@@ -196,7 +198,7 @@ describe('Data Processing Edge Cases', () => {
 
       const result = filterUpcomingTargets(localData, null, 7);
       expect(result).toHaveLength(1);
-      expect(result[0].dueDate).toBe(twoDaysLater.toISOString());
+      expect(result[0].dueAt).toBe(twoDaysLater.toISOString());
     });
 
     it('should handle quizzes with grades (should be filtered out)', () => {

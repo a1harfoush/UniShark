@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button';
 
 // Simple Progress component replacement
 const Progress = ({ value, className }: { value: number; className?: string }) => (
-  <div className={`w-full bg-gray-200 rounded-full h-2 ${className}`}>
+  <div role="progressbar" aria-label="Retry attempts" aria-valuenow={value} className={`w-full bg-gray-200 rounded-full h-2 ${className}`}>
     <div 
       className="bg-blue-600 h-2 rounded-full transition-all duration-300" 
       style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
@@ -37,7 +37,6 @@ const Badge = ({ children, className, variant }: {
 const RefreshCw = ({ className }: { className?: string }) => <span className={className}>🔄</span>;
 const Clock = ({ className }: { className?: string }) => <span className={className}>🕐</span>;
 const AlertTriangle = ({ className }: { className?: string }) => <span className={className}>⚠️</span>;
-const CheckCircle = ({ className }: { className?: string }) => <span className={className}>✅</span>;
 const XCircle = ({ className }: { className?: string }) => <span className={className}>❌</span>;
 const Pause = ({ className }: { className?: string }) => <span className={className}>⏸️</span>;
 const Play = ({ className }: { className?: string }) => <span className={className}>▶️</span>;
@@ -256,6 +255,7 @@ export function RetryProgressIndicator({
           {onForceRetry && timeUntilRetry > 0 && (
             <Button
               variant="secondary"
+              aria-label="Retry now"
               onClick={() => onForceRetry(operation.id)}
               disabled={operation.retryCount >= operation.maxRetries}
               className="text-xs px-2 py-1"
@@ -267,6 +267,7 @@ export function RetryProgressIndicator({
           {onCancel && (
             <Button
               variant="secondary"
+              aria-label="Cancel retry"
               onClick={() => onCancel(operation.id)}
               className="text-xs px-2 py-1"
             >

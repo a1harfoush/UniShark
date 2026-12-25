@@ -5,7 +5,6 @@ import {
   DataRecoveryEngine, 
   createDataRecoveryEngine, 
   handleCommonScrapingFailure,
-  type FailedOperation,
   type DataRecoveryConfig 
 } from '../data-recovery-engine';
 

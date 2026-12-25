@@ -2,7 +2,7 @@
  * Tests for Network Monitor
  */
 
-import { NetworkMonitor, NetworkStatus } from '../network-monitor';
+import { NetworkMonitor } from '../network-monitor';
 
 // Mock fetch for connectivity tests
 global.fetch = jest.fn();
@@ -39,6 +39,10 @@ describe('NetworkMonitor', () => {
   let mockEvents: any;
 
   beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(fetch).mockReset();
+    mockNavigator.onLine = true;
+    Object.assign(mockNavigator.connection, { effectiveType: "4g", downlink: 10, rtt: 100 });
     mockEvents = {
       onOnline: jest.fn(),
       onOffline: jest.fn(),
@@ -47,8 +51,6 @@ describe('NetworkMonitor', () => {
     };
     
     networkMonitor = new NetworkMonitor(mockEvents);
-    jest.clearAllMocks();
-    (fetch as jest.Mock).mockClear();
   });
 
   afterEach(() => {
@@ -164,9 +166,9 @@ describe('NetworkMonitor', () => {
     });
 
     it('should timeout connectivity test', async () => {
-      (fetch as jest.Mock).mockImplementation(() => 
-        new Promise(resolve => setTimeout(resolve, 10000))
-      );
+      jest.mocked(fetch).mockImplementation((_url, options) => new Promise((_, reject) => {
+        options?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }));
 
       const testPromise = networkMonitor.testConnectivity();
       
@@ -189,7 +191,9 @@ describe('NetworkMonitor', () => {
       
       // Simulate going online
       mockNavigator.onLine = true;
-      await networkMonitor['handleOnline']();
+      const online = networkMonitor['handleOnline']();
+      await jest.advanceTimersByTimeAsync(3000);
+      await online;
       
       expect(mockEvents.onOnline).toHaveBeenCalled();
       expect(networkMonitor.getNetworkStatus().isOnline).toBe(true);
@@ -280,18 +284,15 @@ describe('NetworkMonitor', () => {
   describe('Retry Triggering', () => {
     it('should trigger retry on reconnection', async () => {
       // Mock retry service
-      const mockRetryService = {
-        processImmediately: jest.fn()
-      };
       
       // Mock successful connectivity test
       (fetch as jest.Mock).mockResolvedValue({ ok: true });
       
       // Simulate reconnection
-      await networkMonitor['triggerRetryOnReconnection']();
+      const reconnect = networkMonitor['triggerRetryOnReconnection']();
+      await jest.advanceTimersByTimeAsync(3000);
+      await reconnect;
       
-      // Wait for stabilization delay
-      jest.advanceTimersByTime(3000);
       
       // Note: In real implementation, this would call retryService.processImmediately()
       // but since we're testing in isolation, we just verify the flow
@@ -301,9 +302,10 @@ describe('NetworkMonitor', () => {
     it('should not trigger retry if connectivity test fails', async () => {
       (fetch as jest.Mock).mockResolvedValue({ ok: false });
       
-      await networkMonitor['triggerRetryOnReconnection']();
+      const reconnect = networkMonitor['triggerRetryOnReconnection']();
+      await jest.advanceTimersByTimeAsync(3000);
+      await reconnect;
       
-      jest.advanceTimersByTime(3000);
       
       // Should test connectivity but not trigger retry
       expect(fetch).toHaveBeenCalled();

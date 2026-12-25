@@ -9,18 +9,14 @@ jest.mock('@/lib/data-recovery-engine', () => ({
     recoverFromBackup: jest.fn().mockResolvedValue(true),
     restoreFromBackup: jest.fn().mockResolvedValue(true),
     clearCorruptedLocalData: jest.fn().mockResolvedValue(undefined),
-    resetToDefaults: jest.fn().mockResolvedValue(undefined),
-    refreshFromServer: jest.fn().mockResolvedValue(undefined)
+    resetToDefaults: jest.fn().mockResolvedValue(undefined)
   }))
 }));
 
 // Mock the Logger
 jest.mock('@/lib/logger', () => ({
-  Logger: jest.fn().mockImplementation(() => ({
-    error: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn()
-  }))
+  ...jest.requireActual('@/lib/logger'),
+  logger: { log: jest.fn() },
 }));
 
 // Component that throws an error for testing
@@ -85,15 +81,14 @@ describe('DashboardErrorBoundary', () => {
       </DashboardErrorBoundary>
     );
 
-    const retryButton = screen.getByRole('button', { name: /retry/i });
-    fireEvent.click(retryButton);
-
     // After retry, the error boundary should reset
     rerender(
       <DashboardErrorBoundary>
         <ThrowError shouldThrow={false} />
       </DashboardErrorBoundary>
     );
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
 
     await waitFor(() => {
       expect(screen.getByText('No error')).toBeInTheDocument();
@@ -154,11 +149,13 @@ describe('DashboardErrorBoundary', () => {
       </DashboardErrorBoundary>
     );
 
-    // First error should show 0 recovery attempts
-    expect(screen.queryByText(/recovery attempts: 0/i)).toBeInTheDocument();
+    expect(screen.queryByText(/recovery attempts/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(screen.getByText(/recovery attempts: 1/i)).toBeVisible();
   });
 
   it('shows technical details when expanded', () => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'development' });
     render(
       <DashboardErrorBoundary>
         <ThrowError shouldThrow={true} errorMessage="Detailed error" />
@@ -166,10 +163,11 @@ describe('DashboardErrorBoundary', () => {
     );
 
     const detailsToggle = screen.getByText('Technical Details');
-    fireEvent.click(detailsToggle);
+    detailsToggle.closest('details')?.setAttribute('open', '');
 
     expect(screen.getByText('Stack:')).toBeInTheDocument();
-    expect(screen.getByText(/Detailed error/)).toBeInTheDocument();
+    expect(screen.getByText(/Detailed error/, { selector: "pre" })).toBeInTheDocument();
+    env.restore();
   });
 
   it('renders custom fallback component when provided', () => {

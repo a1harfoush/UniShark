@@ -194,8 +194,8 @@ export class SmartRecoveryEngine {
     const message = error.message.toLowerCase();
     const name = error.name.toLowerCase();
 
+    if (/time(?:d|s)?[ -]?out/.test(message) || name.includes('timeout')) return 'timeout';
     if (message.includes('network') || message.includes('fetch')) return 'network';
-    if (message.includes('timeout')) return 'timeout';
     if (message.includes('cors')) return 'cors';
     if (message.includes('auth') || message.includes('unauthorized')) return 'authentication';
     if (message.includes('rate limit') || message.includes('too many')) return 'rate_limit';
@@ -257,7 +257,7 @@ export class SmartRecoveryEngine {
 
     return {
       mostCommonError: Object.keys(errorCounts).reduce((a, b) => 
-        errorCounts[a] > errorCounts[b] ? a : b
+        (errorCounts[a] ?? 0) > errorCounts[b] ? a : b, "unknown"
       ),
       errorDistribution: errorCounts,
       averageInterval: timeIntervals.length > 0 ? 
@@ -286,7 +286,7 @@ export class SmartRecoveryEngine {
       name: 'NetworkFailureRecovery',
       priority: 90,
       canHandle: (context) => context.errorType === 'network',
-      execute: async (context, operation) => {
+      execute: async (_context, _operation) => {
         const networkStatus = networkMonitor.getNetworkStatus();
         
         if (!networkStatus.isOnline) {
@@ -320,7 +320,7 @@ export class SmartRecoveryEngine {
       name: 'RateLimitRecovery',
       priority: 95,
       canHandle: (context) => context.errorType === 'rate_limit',
-      execute: async (context, operation) => {
+      execute: async (context, _operation) => {
         // Extract retry-after header if available
         const retryAfter = this.extractRetryAfter(context.errorMessage);
         const delay = retryAfter || 60000; // Default to 1 minute
@@ -339,7 +339,7 @@ export class SmartRecoveryEngine {
       name: 'AuthenticationRecovery',
       priority: 85,
       canHandle: (context) => context.errorType === 'authentication',
-      execute: async (context, operation) => {
+      execute: async (_context, _operation) => {
         // For auth failures, we might need to refresh tokens
         try {
           // This would integrate with your auth system
@@ -351,7 +351,7 @@ export class SmartRecoveryEngine {
             delay: 2000,
             message: 'Authentication refreshed, retrying operation'
           };
-        } catch (error) {
+        } catch {
           return {
             success: false,
             action: 'escalate',
@@ -366,7 +366,7 @@ export class SmartRecoveryEngine {
       name: 'ServerErrorRecovery',
       priority: 70,
       canHandle: (context) => context.errorType === 'server_error',
-      execute: async (context, operation) => {
+      execute: async (context, _operation) => {
         const failureCount = context.previousFailures?.length || 0;
         
         if (failureCount > 3) {
@@ -423,7 +423,7 @@ export class SmartRecoveryEngine {
       name: 'TimeoutRecovery',
       priority: 75,
       canHandle: (context) => context.errorType === 'timeout',
-      execute: async (context, operation) => {
+      execute: async (_context, _operation) => {
         const networkQuality = networkMonitor.getConnectionQuality();
         
         if (networkQuality < 30) {
@@ -452,7 +452,7 @@ export class SmartRecoveryEngine {
         const patterns = this.analyzeFailurePatterns(context.previousFailures || []);
         return patterns.isRepeatingPattern;
       },
-      execute: async (context, operation) => {
+      execute: async (context, _operation) => {
         return {
           success: false,
           action: 'escalate',

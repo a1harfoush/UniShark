@@ -1,7 +1,6 @@
 "use client";
 
 import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
 
 interface ManualScanButtonProps {
   onClick: () => void;
@@ -18,7 +17,7 @@ export default function ManualScanButton({ onClick }: ManualScanButtonProps) {
       
       <div className="text-center p-4 md:p-6">
         <h2 className="font-heading text-base md:text-lg text-accent-primary mb-4 animate-flicker" style={{ textShadow: '0 0 5px rgba(137, 221, 255, 0.6)' }}>
-          // MANUAL HUNT PROTOCOL
+          {"// MANUAL HUNT PROTOCOL"}
         </h2>
         <div className="relative inline-block">
           <button 
@@ -35,7 +34,7 @@ export default function ManualScanButton({ onClick }: ManualScanButtonProps) {
           </button>
         </div>
         <p className="text-text-secondary text-xs md:text-sm mt-4 font-body">
-          // INITIATE DEEP HUNT OF TARGET SYSTEMS
+          {"// INITIATE DEEP HUNT OF TARGET SYSTEMS"}
         </p>
       </div>
     </Card>

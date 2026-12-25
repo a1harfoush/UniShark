@@ -4,9 +4,6 @@
 import {
   EnhancedLocalStorageManager,
   EnhancedLocalData,
-  FailedOperation,
-  OperationLog,
-  ErrorRecord,
   DEFAULT_ENHANCED_DATA
 } from '../enhanced-local-storage';
 
@@ -57,7 +54,7 @@ describe('EnhancedLocalStorageManager', () => {
 
     test('should save and retrieve enhanced data', () => {
       const testData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 5,
         courses: ['CS101', 'MATH201'],
@@ -135,7 +132,7 @@ describe('EnhancedLocalStorageManager', () => {
   describe('Backup and Recovery', () => {
     test('should create backup successfully', () => {
       const testData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 5,
         courses: ['CS101'],
@@ -159,7 +156,7 @@ describe('EnhancedLocalStorageManager', () => {
     test('should restore from backup successfully', () => {
       // First create and save some data
       const initialData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 5,
         courses: ['CS101', 'MATH201'],
@@ -175,7 +172,7 @@ describe('EnhancedLocalStorageManager', () => {
       manager.createBackup();
       
       // Modify data
-      const modifiedData = { ...initialData, courses: ['PHYS301'] };
+      const modifiedData = { ...manager.getEnhancedData(), courses: ['PHYS301'] };
       manager.saveEnhancedData(modifiedData);
       
       // Restore from backup
@@ -184,7 +181,8 @@ describe('EnhancedLocalStorageManager', () => {
       expect(restored).toBe(true);
       
       const restoredData = manager.getEnhancedData();
-      expect(restoredData!.backup.recoveryAttempts).toBe(1);
+      expect(restoredData.backup.recoveryAttempts).toBe(1);
+      expect(restoredData.courses).toEqual(initialData.courses);
     });
 
     test('should handle backup failure gracefully', () => {
@@ -205,7 +203,7 @@ describe('EnhancedLocalStorageManager', () => {
   describe('Data Integrity and Health', () => {
     test('should calculate data integrity correctly', () => {
       const testData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 10,
         courses: ['CS101', 'MATH201'],
@@ -251,7 +249,7 @@ describe('EnhancedLocalStorageManager', () => {
 
     test('should handle localStorage write errors gracefully', () => {
       const testData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 5,
         courses: ['CS101'],
@@ -289,7 +287,7 @@ describe('EnhancedLocalStorageManager', () => {
   describe('Data Cleanup', () => {
     test('should cleanup old data to prevent storage bloat', () => {
       const testData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 5,
         courses: ['CS101'],
@@ -333,7 +331,7 @@ describe('EnhancedLocalStorageManager', () => {
 
     test('should maintain performance metrics operation times limit', () => {
       const testData: EnhancedLocalData = {
-        ...DEFAULT_ENHANCED_DATA,
+        ...JSON.parse(JSON.stringify(DEFAULT_ENHANCED_DATA)),
         lastUpdated: '2024-01-01T00:00:00.000Z',
         totalScrapes: 5,
         courses: ['CS101'],

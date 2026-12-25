@@ -1,8 +1,9 @@
 # /backend/api/history.py
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from supabase import Client
 from db.supabase_client import get_supabase_client
-from .settings import get_current_clerk_id # Reuse the dependency
+from core.auth import get_current_user_id
+from utils.gradebook import extract_additional_gradebook_grades
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 from datetime import datetime
@@ -21,64 +22,62 @@ class OverallStats(BaseModel):
     total_courses: int
     total_quizzes: int
     total_assignments: int
+    total_scrapes: int = 0
 
 router = APIRouter()
 
 @router.get("/history", response_model=List[HistoryItem])
 def get_scrape_history(
-    clerk_user_id: str = Depends(get_current_clerk_id),
-    db: Client = Depends(get_supabase_client)
+    user_id: str = Depends(get_current_user_id),
+    db: Client = Depends(get_supabase_client),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
 ):
-    # 1. Get internal user ID
-    user_response = db.table('users').select('id').eq('clerk_user_id', clerk_user_id).execute()
-    if not user_response.data:
-        raise HTTPException(status_code=404, detail="User profile not found. Please complete onboarding first.")
-    user_id = user_response.data[0]['id']
 
     # 2. Fetch history for that user, ordered by most recent
-    history_response = db.table('scrape_history').select('id, scraped_at, status, new_items_found, log_message').eq('user_id', user_id).order('scraped_at', desc=True).execute()
+    history_response = db.table('scrape_history').select('id, scraped_at, status, new_items_found, log_message').eq('user_id', user_id).order('scraped_at', desc=True).order('id', desc=True).range(offset, offset + limit - 1).execute()
 
-    return history_response.data
+    return history_response.data or []
 
 @router.get("/history/stats", response_model=OverallStats)
 def get_overall_stats(
-    clerk_user_id: str = Depends(get_current_clerk_id),
+    user_id: str = Depends(get_current_user_id),
     db: Client = Depends(get_supabase_client)
 ):
-    user_response = db.table('users').select('id').eq('clerk_user_id', clerk_user_id).execute()
-    if not user_response.data:
-        raise HTTPException(status_code=404, detail="User profile not found. Please complete onboarding first.")
-    user_id = user_response.data[0]['id']
-
-    # Fetch all scraped_data from the user's history
-    all_history_response = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').execute()
 
     total_courses = set()
-    total_quizzes = 0
-    total_assignments = 0
+    total_quizzes = total_assignments = 0
+    offset = 0
+    while True:
+        rows = db.table('scrape_history').select(
+            'scraped_data->quizzes->courses_found_on_page, '
+            'assignment_courses:scraped_data->assignments->courses_found_on_page, '
+            'scraped_data->gradebook->courses, scraped_data->quizzes->total_quizzes_found, '
+            'scraped_data->assignments->total_assignments_found'
+        ).eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).order('id').range(
+            offset, offset + 199
+        ).execute().data or []
+        for item in rows:
+            total_courses.update(item.get('courses_found_on_page') or [])
+            total_courses.update(item.get('assignment_courses') or [])
+            total_courses.update(
+                course['course_name'] for course in (item.get('courses') or [])
+                if isinstance(course, dict) and course.get('course_name')
+            )
+            total_quizzes += item.get('total_quizzes_found') or 0
+            total_assignments += item.get('total_assignments_found') or 0
+        if len(rows) < 200:
+            break
+        offset += len(rows)
 
-    for item in all_history_response.data:
-        data = item.get('scraped_data', {})
-        if data:
-            # Add courses from quizzes
-            if 'quizzes' in data and 'courses_found_on_page' in data['quizzes']:
-                total_courses.update(data['quizzes']['courses_found_on_page'])
-            # Add courses from assignments
-            if 'assignments' in data and 'courses_found_on_page' in data['assignments']:
-                total_courses.update(data['assignments']['courses_found_on_page'])
-
-            # Count quizzes
-            if 'quizzes' in data and 'total_quizzes_found' in data['quizzes']:
-                total_quizzes += data['quizzes']['total_quizzes_found']
-            
-            # Count assignments
-            if 'assignments' in data and 'total_assignments_found' in data['assignments']:
-                total_assignments += data['assignments']['total_assignments_found']
+    total_scrapes_response = db.table('scrape_history').select('id', count='exact', head=True).eq('user_id', user_id).execute()
+    total_scrapes = total_scrapes_response.count if total_scrapes_response.count is not None else offset
 
     return OverallStats(
         total_courses=len(total_courses),
         total_quizzes=total_quizzes,
-        total_assignments=total_assignments
+        total_assignments=total_assignments,
+        total_scrapes=total_scrapes,
     )
 
 class AllData(BaseModel):
@@ -86,75 +85,87 @@ class AllData(BaseModel):
     quizzes: List[Dict[str, Any]]
     assignments: List[Dict[str, Any]]
     absences: List[Dict[str, Any]]
+    grades: List[Dict[str, Any]]
+
+
+def _record_observation(items: dict, key: tuple, current: dict, scraped_at: Optional[str]):
+    """Walk snapshots oldest first, keeping the first sighting and the latest details."""
+    latest = dict(current)
+    first_seen = items.get(key, {}).get("firstSeen") or current.get("firstSeen") or scraped_at
+    if first_seen:
+        latest["firstSeen"] = first_seen
+    if scraped_at:
+        latest["scraped_at"] = scraped_at
+    items[key] = latest
+
 
 @router.get("/history/get-all-data-archive", response_model=AllData)
 def get_all_data(
-    clerk_user_id: str = Depends(get_current_clerk_id),
+    user_id: str = Depends(get_current_user_id),
     db: Client = Depends(get_supabase_client)
 ):
-    user_response = db.table('users').select('id').eq('clerk_user_id', clerk_user_id).execute()
-    if not user_response.data:
-        raise HTTPException(status_code=404, detail="User profile not found. Please complete onboarding first.")
-    user_id = user_response.data[0]['id']
 
-    all_history_response = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').execute()
+    all_history_response = db.table('scrape_history').select('scraped_data, scraped_at').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).order('id').limit(200).execute()
 
     all_courses = set()
     all_quizzes = {}
     all_assignments = {}
     all_absences = {}
+    all_grades = {}
 
-    for item in all_history_response.data:
+    for item in reversed(all_history_response.data or []):
         data = item.get('scraped_data', {})
+        scraped_at = item.get('scraped_at')
         if data:
-            if 'quizzes' in data:
+            if data.get('quizzes'):
                 if 'courses_found_on_page' in data['quizzes']:
                     all_courses.update(data['quizzes']['courses_found_on_page'])
                 for quiz in data['quizzes'].get('quizzes_with_results', []) + data['quizzes'].get('quizzes_without_results', []):
-                    all_quizzes[quiz['name'] + quiz['course']] = quiz
+                    _record_observation(all_quizzes, (quiz.get('name'), quiz.get('course')), quiz, scraped_at)
             
-            if 'assignments' in data:
+            if data.get('assignments'):
                 if 'courses_found_on_page' in data['assignments']:
                     all_courses.update(data['assignments']['courses_found_on_page'])
                 for assignment in data['assignments'].get('assignments', []):
-                    all_assignments[assignment['name'] + assignment['course']] = assignment
+                    key = (assignment.get('name'), assignment.get('course'))
+                    _record_observation(all_assignments, key, assignment, scraped_at)
+
+            if (data.get('gradebook') or {}).get('courses'):
+                all_courses.update(
+                    course.get('course_name')
+                    for course in data['gradebook']['courses']
+                    if isinstance(course, dict) and course.get('course_name')
+                )
+
+            for grade in extract_additional_gradebook_grades(data):
+                key = (grade.get('course'), grade.get('type'), grade.get('name'))
+                _record_observation(all_grades, key, grade, scraped_at)
             
             # Add absences aggregation
-            if 'absences' in data and 'absences' in data['absences']:
+            if (data.get('absences') or {}).get('absences'):
                 for absence in data['absences']['absences']:
-                    # Create unique key for absence (course + date + type to avoid duplicates)
-                    absence_key = f"{absence.get('course', '')}-{absence.get('date', '')}-{absence.get('type', '')}"
-                    all_absences[absence_key] = absence
+                    key = (absence.get('course'), absence.get('date'), absence.get('type'))
+                    _record_observation(all_absences, key, absence, scraped_at)
 
     return AllData(
         courses=sorted(list(all_courses)),
         quizzes=list(all_quizzes.values()),
         assignments=list(all_assignments.values()),
-        absences=list(all_absences.values())
+        absences=list(all_absences.values()),
+        grades=list(all_grades.values())
     )
 
 @router.get("/history/{scrape_id}", response_model=HistoryDetail)
 def get_scrape_history_detail(
     scrape_id: str,
-    clerk_user_id: str = Depends(get_current_clerk_id),
+    user_id: str = Depends(get_current_user_id),
     db: Client = Depends(get_supabase_client)
 ):
-    # 1. Get internal user ID to ensure user owns this scrape record
-    user_response = db.table('users').select('id').eq('clerk_user_id', clerk_user_id).execute()
-    if not user_response.data:
-        raise HTTPException(status_code=404, detail="User profile not found. Please complete onboarding first.")
-    user_id = user_response.data[0]['id']
 
-    # 2. Fetch the specific history entry
-    detail_response = db.table('scrape_history').select('scraped_data, user_id').eq('id', scrape_id).execute()
+    # 2. Fetch the specific history entry scoped to the authenticated user (same 404 on missing or foreign ID)
+    detail_response = db.table('scrape_history').select('scraped_data').eq('id', scrape_id).eq('user_id', user_id).limit(1).execute()
 
     if not detail_response.data:
         raise HTTPException(status_code=404, detail="History record not found")
-    
-    detail_data = detail_response.data[0]
 
-    # 3. Security check: Make sure the fetched record belongs to the authenticated user
-    if detail_data['user_id'] != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized to view this record")
-
-    return detail_data
+    return detail_response.data[0]

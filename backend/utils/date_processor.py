@@ -12,36 +12,51 @@ from typing import Optional, Dict, Any, List, Union
 
 logger = logging.getLogger(__name__)
 
-def parse_relative_time(relative_string: str) -> Optional[datetime]:
+def parse_relative_time(relative_string: str, *, reference: Optional[datetime] = None) -> Optional[datetime]:
     """
     Parse relative time format like "Will be closed after: 1 days, 11 hours"
     Returns a datetime object representing the future date
     """
     try:
         # Extract days, hours, and minutes using regex
-        days_match = re.search(r'(\d+)\s*days?', relative_string)
-        hours_match = re.search(r'(\d+)\s*hours?', relative_string)
-        minutes_match = re.search(r'(\d+)\s*minutes?', relative_string)
+        days_match = re.search(r'(\d+)\s*days?', relative_string, re.IGNORECASE)
+        hours_match = re.search(r'(\d+)\s*hours?', relative_string, re.IGNORECASE)
+        minutes_match = re.search(r'(\d+)\s*minutes?', relative_string, re.IGNORECASE)
         
         days = int(days_match.group(1)) if days_match else 0
         hours = int(hours_match.group(1)) if hours_match else 0
         minutes = int(minutes_match.group(1)) if minutes_match else 0
         
-        # Calculate future datetime from now (use local timezone)
-        cairo_tz = pytz.timezone('Africa/Cairo')
-        now_local = datetime.now(cairo_tz)
-        future_date = now_local + timedelta(days=days, hours=hours, minutes=minutes)
-        logger.info(f"Parsed relative time '{relative_string}' to local time: {future_date.isoformat()}")
-        return future_date
+        if not (days_match or hours_match or minutes_match):
+            return None
+        start = reference.astimezone(timezone.utc) if reference else datetime.now(timezone.utc)
+        future = start + timedelta(days=days, hours=hours, minutes=minutes)
+        return future.astimezone(pytz.timezone("Africa/Cairo"))
     except Exception as e:
         logger.warning(f"Failed to parse relative time '{relative_string}': {e}")
         return None
 
 def parse_deadline_date(date_str: str) -> Optional[datetime]:
-    """
-    Enhanced date parsing function to handle various date formats from DULMS
-    Supports both absolute and relative date formats
-    """
+    """Resolve a deadline while observing the live portal."""
+    return _parse_deadline(date_str, reference=datetime.now(timezone.utc))
+
+
+def parse_stored_deadline(task: Dict[str, Any], scraped_at: Optional[str]) -> Optional[datetime]:
+    """Resolve a saved countdown at the time it was observed, never at reminder time."""
+    parsed = _parse_deadline(task.get("closed_at_parsed"), reference=None)
+    if parsed:
+        return parsed
+
+    try:
+        observed = datetime.fromisoformat(scraped_at)
+        if observed.tzinfo is None:
+            observed = observed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        observed = None
+    return _parse_deadline(task.get("closed_at") or task.get("deadline"), reference=observed)
+
+
+def _parse_deadline(date_str: Optional[str], *, reference: Optional[datetime]) -> Optional[datetime]:
     if not date_str or not isinstance(date_str, str):
         return None
     
@@ -50,7 +65,7 @@ def parse_deadline_date(date_str: str) -> Optional[datetime]:
     
     # Handle relative time formats
     if "will be closed after:" in date_str.lower():
-        return parse_relative_time(date_str)
+        return parse_relative_time(date_str, reference=reference) if reference else None
     
     # Handle "will be opened at" format - extract the actual date part
     if "will be opened at:" in date_str.lower():
@@ -62,7 +77,6 @@ def parse_deadline_date(date_str: str) -> Optional[datetime]:
     # List of date formats to try, in order of preference
     date_formats = [
         # ISO formats
-        "%Y-%m-%dT%H:%M:%SZ",
         "%Y-%m-%dT%H:%M:%S",
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d",
@@ -92,28 +106,29 @@ def parse_deadline_date(date_str: str) -> Optional[datetime]:
         "%d-%m-%y",               # 11-07-25
     ]
     
-    for fmt in date_formats:
-        try:
-            parsed_date = datetime.strptime(date_str, fmt)
-            # If no timezone info, assume local timezone (Cairo)
-            if parsed_date.tzinfo is None:
-                cairo_tz = pytz.timezone('Africa/Cairo')
-                parsed_date = cairo_tz.localize(parsed_date)
-            logger.debug(f"Successfully parsed '{date_str}' using format '{fmt}' -> {parsed_date.isoformat()}")
-            return parsed_date
-        except ValueError:
-            continue
-    logger.warning(f"Could not parse date '{date_str}' with any of the known formats.")
-    
-    # Try ISO format with timezone
     try:
-        return datetime.fromisoformat(date_str.replace("Z", "+00:00"))
-    except (ValueError, TypeError):
-        pass
-    
-    # If all else fails, log and return None
-    logger.warning(f"Could not parse date: {date_str}")
-    return None
+        parsed_date = datetime.fromisoformat(date_str)
+    except ValueError:
+        for fmt in date_formats:
+            try:
+                parsed_date = datetime.strptime(date_str, fmt)
+                break
+            except ValueError:
+                continue
+        else:
+            return None
+
+    if parsed_date.tzinfo is not None:
+        return parsed_date
+
+    cairo = pytz.timezone("Africa/Cairo")
+    try:
+        return cairo.localize(parsed_date, is_dst=None)
+    except pytz.AmbiguousTimeError:
+        return cairo.localize(parsed_date, is_dst=False)
+    except pytz.NonExistentTimeError:
+        return None
+
 
 def format_date_for_display(dt: datetime, format_type: str = "standard") -> str:
     """

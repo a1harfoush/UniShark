@@ -2,15 +2,9 @@
 "use client";
 import SettingsForm from "@/components/forms/SettingsForm";
 import TestimonialButton from "@/components/ui/TestimonialButton";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Toaster } from "react-hot-toast";
-
-// Create a client
-const queryClient = new QueryClient();
 
 export default function SettingsPage() {
   return (
-    <QueryClientProvider client={queryClient}>
         <div className="min-h-screen grid-background relative">
             
             <div className="relative z-10 p-4 md:p-6">
@@ -27,7 +21,6 @@ export default function SettingsPage() {
                     </div>
                     <div className="h-px bg-gradient-to-r from-transparent via-accent-primary to-transparent opacity-50"></div>
                 </div>
-                
                 <SettingsForm />
                 
                 
@@ -42,25 +35,12 @@ export default function SettingsPage() {
                             Help other digital predators by sharing your experience with the shark hunting system
                         </p>
                         <TestimonialButton 
-                            variant="primary" 
-                            className="px-6 py-3"
+                            className="inline-block border border-accent-primary bg-accent-primary/20 px-6 py-3 font-body text-accent-primary hover:bg-accent-primary/30"
                         />
                     </div>
                 </div>
             </div>
             
-            <Toaster
-                position="bottom-right"
-                toastOptions={{
-                    style: {
-                        background: '#252528',
-                        color: '#C3E88D',
-                        border: '1px solid #4A4A4D',
-                        fontFamily: "'Fira Code', monospace",
-                    },
-                }}
-            />
         </div>
-    </QueryClientProvider>
   );
 }

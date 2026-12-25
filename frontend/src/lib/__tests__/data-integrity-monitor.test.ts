@@ -7,8 +7,6 @@ import {
   assessSystemHealthFromOperations,
   type Operation,
   type MonitoringConfig,
-  type DataIntegrityReport,
-  type SystemHealth
 } from '../data-integrity-monitor';
 
 describe('DataIntegrityMonitor', () => {
@@ -349,7 +347,6 @@ describe('DataIntegrityMonitor', () => {
   describe('Failure Analysis', () => {
     beforeEach(() => {
       // Add operations with time distribution
-      const now = new Date();
       const operations = [
         { type: 'course_expansion' as const, success: false, duration: 1000, critical: true, error: 'Error A' },
         { type: 'data_processing' as const, success: false, duration: 500, critical: false, error: 'Error A' },
@@ -406,7 +403,7 @@ describe('DataIntegrityMonitor', () => {
           duration: 1000,
           critical: false
         }],
-        config: { maxOperationHistory: 50 },
+        config: { ...monitor.exportMonitoringData().config, maxOperationHistory: 50 },
         startTime: new Date().toISOString()
       };
 

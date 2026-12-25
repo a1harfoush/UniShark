@@ -3,7 +3,8 @@
  */
 
 import { SmartRecoveryEngine, RecoveryStrategy, FailureContext } from '../recovery-strategies';
-import { RetryOperation } from '../retry-service';
+import { networkMonitor } from '../network-monitor';
+type RetryOperation = Parameters<SmartRecoveryEngine['attemptRecovery']>[0];
 
 // Mock network monitor
 jest.mock('../network-monitor', () => ({
@@ -25,11 +26,14 @@ describe('SmartRecoveryEngine', () => {
   let mockOperation: RetryOperation;
 
   beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(networkMonitor.getNetworkStatus).mockReturnValue({ isOnline: true, connectionType: "wifi", effectiveType: "4g", downlink: 10, rtt: 100, saveData: false });
+    jest.mocked(networkMonitor.isSlowConnection).mockReturnValue(false);
+    jest.mocked(networkMonitor.getConnectionQuality).mockReturnValue(85);
     recoveryEngine = new SmartRecoveryEngine();
     mockOperation = {
       id: 'test-operation',
       type: 'data_fetch',
-      operation: jest.fn(),
       timestamp: new Date().toISOString(),
       error: 'Network error',
       retryCount: 1,
@@ -160,8 +164,8 @@ describe('SmartRecoveryEngine', () => {
 
       it('should skip retry when offline', async () => {
         // Mock offline status
-        const { networkMonitor } = require('../network-monitor');
-        networkMonitor.getNetworkStatus.mockReturnValue({ isOnline: false });
+
+        jest.mocked(networkMonitor.getNetworkStatus).mockReturnValue({ ...networkMonitor.getNetworkStatus(), isOnline: false });
 
         const error = new Error('Network request failed');
         const result = await recoveryEngine.attemptRecovery(mockOperation, error);
@@ -172,8 +176,8 @@ describe('SmartRecoveryEngine', () => {
 
       it('should increase delay for slow connections', async () => {
         // Mock slow connection
-        const { networkMonitor } = require('../network-monitor');
-        networkMonitor.isSlowConnection.mockReturnValue(true);
+
+        jest.mocked(networkMonitor.isSlowConnection).mockReturnValue(true);
 
         const error = new Error('Network request failed');
         const result = await recoveryEngine.attemptRecovery(mockOperation, error);
@@ -227,7 +231,7 @@ describe('SmartRecoveryEngine', () => {
         const result = await recoveryEngine.attemptRecovery(mockOperation, error);
 
         expect(result.action).toBe('escalate');
-        expect(result.message).toContain('Persistent server errors');
+        expect(result.message).toContain('Repeating failure pattern detected');
       });
     });
 
@@ -263,8 +267,8 @@ describe('SmartRecoveryEngine', () => {
 
       it('should use longer delay for poor connections', async () => {
         // Mock poor connection quality
-        const { networkMonitor } = require('../network-monitor');
-        networkMonitor.getConnectionQuality.mockReturnValue(25);
+
+        jest.mocked(networkMonitor.getConnectionQuality).mockReturnValue(25);
 
         const error = new Error('Request timeout');
         const result = await recoveryEngine.attemptRecovery(mockOperation, error);

@@ -54,7 +54,7 @@ export default function DashboardStats({ stats, isScanning, localData }: Dashboa
       {localData && (
         <div className="flex items-center justify-between p-3 bg-background-secondary/30 rounded-lg border border-accent-primary/20">
           <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-accent-primary">// SYSTEM_STATUS</span>
+            <span className="font-mono text-xs text-accent-primary">{"// SYSTEM_STATUS"}</span>
             <SystemHealthIndicator localData={localData} showDetails={true} />
           </div>
           <ReliabilityBadge localData={localData} />
