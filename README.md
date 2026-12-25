@@ -141,7 +141,7 @@ This software is proprietary and confidential. Unauthorized copying, distributio
 ### Educational Use Only
 This project is intended for educational purposes only. Users are responsible for complying with their university's terms of service and applicable laws.
 
-For inquiries or concerns, contact: admin@unishark.site
+For inquiries or concerns, open the [UniShark dashboard](https://unishark.harfoush.dev/dashboard), select the bug icon and choose “General Question”.
 
 ---
 

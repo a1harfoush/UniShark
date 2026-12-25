@@ -141,7 +141,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Paste the Chat ID into Settings, enable Telegram, then come back here."
     )
 
-    keyboard = [[InlineKeyboardButton("Open UniShark", url="https://unishark.site/settings")]]
+    frontend = os.getenv("FRONTEND_URL", "").strip().rstrip("/") or "https://unishark.harfoush.dev"
+    keyboard = [[InlineKeyboardButton("Open UniShark", url=f"{frontend}/settings")]]
     await update.message.reply_html(message, reply_markup=InlineKeyboardMarkup(keyboard), disable_web_page_preview=True)
 
 

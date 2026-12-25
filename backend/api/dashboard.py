@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 from db.supabase_client import get_supabase_client
 from core.auth import get_current_clerk_id
+from core.email_addresses import placeholder_email
 from utils.date_processor import calculate_dashboard_stats
 from utils.gradebook import extract_additional_gradebook_grades
 from pydantic import BaseModel
@@ -49,7 +50,7 @@ def get_dashboard_data(
         try:
             db.table('users').upsert({
                 'clerk_user_id': clerk_user_id,
-                'email': f"{clerk_user_id}@placeholder.unishark.site",
+                'email': placeholder_email(clerk_user_id),
             }, on_conflict='clerk_user_id', ignore_duplicates=True).execute()
             user_response = user_query.execute()
         except Exception:

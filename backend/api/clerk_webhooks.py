@@ -5,6 +5,7 @@ from supabase import Client
 from svix.webhooks import Webhook, WebhookVerificationError
 
 from core.config import settings
+from core.email_addresses import placeholder_email
 from core.redis_store import RedisStore
 from db.supabase_client import get_supabase_client
 
@@ -88,16 +89,11 @@ def clerk_webhook(
                     "clerk_user_id": clerk_user_id,
                     "email": (primary or addresses[0])["email_address"],
                 }, on_conflict="clerk_user_id").execute()
-            elif event_type == "user.updated":
+            else:
                 db.table("users").upsert({
                     "clerk_user_id": clerk_user_id,
-                    "email": f"{clerk_user_id}@placeholder.unishark.site",
-                }, on_conflict="clerk_user_id").execute()
-            elif event_type == "user.created":
-                db.table("users").upsert({
-                    "clerk_user_id": clerk_user_id,
-                    "email": f"{clerk_user_id}@placeholder.unishark.site",
-                }, on_conflict="clerk_user_id", ignore_duplicates=True).execute()
+                    "email": placeholder_email(clerk_user_id),
+                }, on_conflict="clerk_user_id", ignore_duplicates=event_type == "user.created").execute()
     except Exception:
         logger.error("Clerk user webhook database operation failed")
         raise HTTPException(status_code=500, detail="Webhook processing failed") from None

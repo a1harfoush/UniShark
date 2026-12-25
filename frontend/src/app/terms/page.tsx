@@ -127,11 +127,10 @@ export default function TermsOfService() {
             <div>
               <h2 className="text-accent-primary font-heading text-lg mb-4">&gt; CONCERNS AND CONTACT</h2>
               <p className="mb-4">
-                If you represent a university or have concerns about this project, please contact{' '}
-                <a href="mailto:admin@unishark.site" className="text-accent-primary hover:text-state-success transition-colors underline">
-                  admin@unishark.site
-                </a>{' '}
-                for discussion or removal requests.
+                To raise a concern or request removal, sign in to your{' '}
+                <Link href="/dashboard" className="text-accent-primary hover:text-state-success transition-colors underline">
+                  dashboard
+                </Link>. Select the bug icon and choose “General Question”. Please leave out passwords and student records.
               </p>
               <p className="mb-4">
                 We are committed to working with educational institutions to address any legitimate concerns.
@@ -153,7 +152,7 @@ export default function TermsOfService() {
                 {"// IMPORTANT: By using Uni Shark, you acknowledge that you have read, understood, and agree to be bound by these terms."}
               </p>
               <p className="text-xs text-text-secondary">
-                Last updated: May 2026
+                Last updated: December 2026
               </p>
             </div>
           </div>

@@ -223,6 +223,11 @@ def test_clerk_webhook_upsert_delete_and_db_retry(client, database, caplog):
     assert webhook("user.created", data, corrupt=True).status_code == 400
     assert webhook("user.created", data).status_code == 200
     assert user["email"] == "primary@example.com"
+    assert webhook("user.created", {"id": "user_regular"}).status_code == 200
+    assert user["email"] == "primary@example.com"
+    assert webhook("user.updated", {"id": "user_regular"}).status_code == 200
+    assert user["email"] == "user_regular@placeholder.invalid"
+    assert user["id"] == "db_regular"
     database.failed_tables.add("user_credentials")
     failure = webhook("user.deleted", {"id": "user_regular"})
     assert failure.status_code == 500

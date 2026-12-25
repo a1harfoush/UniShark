@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 import json
 from html import escape
+from core.email_addresses import brevo_sender, notification_email
 from core.validators import is_discord_webhook_url
 from notifications.providers.telegram_sender import escape_markdown_v2
 
@@ -33,8 +34,6 @@ class UniSharkNotificationService:
         self.discord_webhook_url = os.getenv('DISCORD_FEEDBACK_WEBHOOK_URL')
         self.telegram_bot_token = os.getenv('TELEGRAM_BOT_TOKEN')
         self.brevo_api_key = os.getenv('BREVO_API_KEY')
-        self.brevo_sender_email = os.getenv('BREVO_SENDER_EMAIL', 'alerts@unishark.site')
-        self.brevo_sender_name = os.getenv('BREVO_SENDER_NAME', 'UniShark')
     
     def _get_urgency_color(self, urgency: str) -> int:
         """Get Discord embed color based on urgency"""
@@ -196,8 +195,10 @@ class UniSharkNotificationService:
     
     def send_email_notification(self, recipient_email: str, notification_data: NotificationData) -> bool:
         """Send email notification using Brevo"""
-        if not self.brevo_api_key or not recipient_email:
-            logger.warning("Brevo API key or recipient email not configured")
+        recipient_email = notification_email(recipient_email)
+        sender = brevo_sender()
+        if not self.brevo_api_key or not sender or not recipient_email:
+            logger.warning("Email skipped due to missing or invalid Brevo configuration or recipient")
             return False
         
         try:
@@ -275,10 +276,7 @@ class UniSharkNotificationService:
             }
             
             payload = {
-                "sender": {
-                    "name": self.brevo_sender_name,
-                    "email": self.brevo_sender_email
-                },
+                "sender": sender,
                 "to": [{"email": recipient_email, "name": notification_data.user_name}],
                 "subject": f"🦈 UniShark: {escape(str(notification_data.title))}",
                 "htmlContent": html_content

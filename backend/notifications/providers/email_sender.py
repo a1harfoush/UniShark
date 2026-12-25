@@ -4,19 +4,23 @@ import sib_api_v3_sdk
 from sib_api_v3_sdk.rest import ApiException
 import logging
 
-BREVO_API_KEY = os.getenv("BREVO_API_KEY")
+from core.email_addresses import brevo_sender, notification_email
+
 
 def send_email(recipient_email: str, recipient_name: str, subject: str, html_content: str):
-    if not BREVO_API_KEY:
-        logging.error("BREVO_API_KEY is not set.")
+    recipient_email = notification_email(recipient_email)
+    if not recipient_email:
+        return
+    sender = brevo_sender()
+    api_key = os.getenv("BREVO_API_KEY")
+    if not sender or not api_key:
+        logging.warning("Email skipped due to missing or invalid Brevo configuration")
         return
 
     configuration = sib_api_v3_sdk.Configuration()
-    configuration.api_key['api-key'] = BREVO_API_KEY
+    configuration.api_key['api-key'] = api_key
     api_instance = sib_api_v3_sdk.TransactionalEmailsApi(sib_api_v3_sdk.ApiClient(configuration))
 
-    # Define the sender and recipient
-    sender = {"name": "UniShark Alerts", "email": "alerts@unishark.site"}
     to = [{"email": recipient_email, "name": recipient_name}]
 
     send_smtp_email = sib_api_v3_sdk.SendSmtpEmail(

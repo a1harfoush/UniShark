@@ -95,7 +95,6 @@ class UnifiedNotifier:
         
         try:
             send_email(self.user_email, self.user_email, subject, html_content)
-            logger.info(f"Email notification sent to user {self.user_id}")
         except Exception as e:
             logger.error("Email notification failed")
     

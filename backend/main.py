@@ -26,7 +26,9 @@ logger = logging.getLogger(__name__)
 configure_cairo_logging()
 
 app = FastAPI(title="DULMS Watcher API")
-default_origins = "https://unishark.site,https://www.unishark.site,http://localhost:3000,http://127.0.0.1:3000"
+default_origins = "https://unishark.harfoush.dev"
+if os.getenv("ENVIRONMENT") != "production":
+    default_origins += ",http://localhost:3000,http://127.0.0.1:3000"
 cors_origins = [
     origin.strip() for origin in os.getenv("CORS_ALLOWED_ORIGINS", default_origins).split(",")
     if origin.strip() and "*" not in origin

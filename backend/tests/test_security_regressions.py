@@ -104,6 +104,25 @@ def test_stale_out_of_order_clerk_webhook_does_not_revert_email(client, database
     assert row["email"] == "new@example.com"
 
 
+@pytest.mark.parametrize(("frontend", "expected"), [
+    (None, "https://unishark.harfoush.dev/settings"),
+    ("https://preview.example.com/", "https://preview.example.com/settings"),
+])
+def test_telegram_start_links_to_frontend_settings(monkeypatch, frontend, expected):
+    if frontend is None:
+        monkeypatch.delenv("FRONTEND_URL", raising=False)
+    else:
+        monkeypatch.setenv("FRONTEND_URL", frontend)
+    update = SimpleNamespace(
+        effective_chat=SimpleNamespace(id=12345, type="private"),
+        effective_user=SimpleNamespace(id=12345, first_name="Student"),
+        message=SimpleNamespace(reply_html=AsyncMock()),
+    )
+    asyncio.run(telegram_bot.start(update, None))
+    keyboard = update.message.reply_html.await_args.kwargs["reply_markup"].inline_keyboard
+    assert keyboard[0][0].url == expected
+
+
 def test_telegram_group_chat_rejected_for_account_commands(monkeypatch):
     replies = []
 
