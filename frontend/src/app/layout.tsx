@@ -38,6 +38,9 @@ export default function RootLayout({
     <ClerkProvider
       publishableKey={publishableKey}
       appearance={{
+        layout: {
+          termsPageUrl: "/terms",
+        },
         variables: {
           colorPrimary: "#89DDFF", // Accent for buttons and highlights
           colorBackground: "#1A1A1D",

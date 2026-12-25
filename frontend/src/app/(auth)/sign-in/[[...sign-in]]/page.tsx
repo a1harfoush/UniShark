@@ -5,6 +5,9 @@ export default function Page() {
     <div className="flex justify-center items-center min-h-screen bg-background-primary">
       <SignIn 
         appearance={{
+          layout: {
+            termsPageUrl: "/terms",
+          },
           variables: {
             colorPrimary: "#89DDFF",
             colorBackground: "#1A1A1D",
