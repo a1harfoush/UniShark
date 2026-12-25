@@ -68,7 +68,9 @@ def get_dashboard_data(
         return DashboardData(is_onboarded=False, stats=DashboardStats())
 
     # 3. Get the last successful scrape
-    last_scrape_response = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
+    last_scrape_response = db.table('scrape_history').select('scraped_data, scraped_at').eq(
+        'user_id', user_id
+    ).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
 
     
     if not last_scrape_response.data:
@@ -129,14 +131,10 @@ def get_dashboard_data(
     course_registration = scraped_data.get('course_registration')
 
 
-    # The frontend `useLocalScrapeData` hook expects the `scraped_data` object directly.
-    # We must extract it from the full history record.
-    last_scrape_data_only = scraped_data
-
     result = DashboardData(
         is_onboarded=True,
         stats=stats,
-        last_scrape=last_scrape_data_only, # Return only the nested data object
+        last_scrape={**scraped_data, "scraped_at": last_scrape["scraped_at"]},
         recent_grades_list=recent_grades_list,
         course_registration=course_registration
     )

@@ -73,7 +73,7 @@ def reset_suspension(user_id: str = Depends(get_current_user_id)) -> dict:
     try:
         db = get_supabase_client()
         updated = db.table("user_credentials").update({
-            "is_automation_active": True,
+            "is_automation_active": False,
             "scraping_suspended": False,
             "suspension_reason": None,
             "suspended_at": None,
@@ -89,7 +89,7 @@ def reset_suspension(user_id: str = Depends(get_current_user_id)) -> dict:
             "should_suspend_scraping": False,
             "occurred_at": datetime.now(timezone.utc).isoformat(),
         }).execute()
-        return {"success": True, "message": "Scraping suspension has been reset. Auto-scraping is now enabled."}
+        return {"success": True, "message": "Suspension cleared. Enable automatic scanning in Settings to resume it."}
     except HTTPException:
         raise
     except Exception:
@@ -109,7 +109,7 @@ def get_recent_error_logs(
         ).eq("user_id", user_id).gte("occurred_at", since).order("occurred_at", desc=True).limit(200).execute()
         logs = result.data or []
         successes = [row for row in logs if row["error_type"] == "success"]
-        errors = [row for row in logs if row["error_type"] != "success"]
+        errors = [row for row in logs if row["error_type"] not in {"success", "manual_reset"}]
         return {
             "total_logs": len(logs), "errors": errors, "successes": successes, "time_range_hours": hours,
             "error_count": len(errors), "success_count": len(successes),
@@ -149,7 +149,7 @@ def get_scraping_status(user_id: str = Depends(get_current_user_id)) -> dict:
         return {
             "status": status,
             "status_message": message,
-            "is_automation_active": bool(creds.get("is_automation_active")),
+            "is_automation_active": bool(creds.get("is_automation_active") and not creds.get("scraping_suspended")),
             "is_suspended": bool(creds.get("scraping_suspended")),
             "consecutive_failures": failures,
             "max_failures_before_suspension": MAX_CONSECUTIVE_FAILURES,

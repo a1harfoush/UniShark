@@ -87,6 +87,18 @@ class AllData(BaseModel):
     absences: List[Dict[str, Any]]
     grades: List[Dict[str, Any]]
 
+
+def _record_observation(items: dict, key: tuple, current: dict, scraped_at: Optional[str]):
+    """Walk snapshots oldest first, keeping the first sighting and the latest details."""
+    latest = dict(current)
+    first_seen = items.get(key, {}).get("firstSeen") or current.get("firstSeen") or scraped_at
+    if first_seen:
+        latest["firstSeen"] = first_seen
+    if scraped_at:
+        latest["scraped_at"] = scraped_at
+    items[key] = latest
+
+
 @router.get("/history/get-all-data-archive", response_model=AllData)
 def get_all_data(
     user_id: str = Depends(get_current_user_id),
@@ -109,21 +121,14 @@ def get_all_data(
                 if 'courses_found_on_page' in data['quizzes']:
                     all_courses.update(data['quizzes']['courses_found_on_page'])
                 for quiz in data['quizzes'].get('quizzes_with_results', []) + data['quizzes'].get('quizzes_without_results', []):
-                    enriched_quiz = dict(quiz)
-                    if scraped_at:
-                        enriched_quiz.setdefault('firstSeen', scraped_at)
-                        enriched_quiz.setdefault('scraped_at', scraped_at)
-                    all_quizzes[(quiz.get('name'), quiz.get('course'))] = enriched_quiz
+                    _record_observation(all_quizzes, (quiz.get('name'), quiz.get('course')), quiz, scraped_at)
             
             if data.get('assignments'):
                 if 'courses_found_on_page' in data['assignments']:
                     all_courses.update(data['assignments']['courses_found_on_page'])
                 for assignment in data['assignments'].get('assignments', []):
-                    enriched_assignment = dict(assignment)
-                    if scraped_at:
-                        enriched_assignment.setdefault('firstSeen', scraped_at)
-                        enriched_assignment.setdefault('scraped_at', scraped_at)
-                    all_assignments[(assignment.get('name'), assignment.get('course'))] = enriched_assignment
+                    key = (assignment.get('name'), assignment.get('course'))
+                    _record_observation(all_assignments, key, assignment, scraped_at)
 
             if (data.get('gradebook') or {}).get('courses'):
                 all_courses.update(
@@ -133,23 +138,14 @@ def get_all_data(
                 )
 
             for grade in extract_additional_gradebook_grades(data):
-                enriched_grade = dict(grade)
-                if scraped_at:
-                    enriched_grade.setdefault('firstSeen', scraped_at)
-                    enriched_grade.setdefault('scraped_at', scraped_at)
-                grade_key = f"{grade.get('course', '')}|{grade.get('type', '')}|{grade.get('name', '')}"
-                all_grades[grade_key] = enriched_grade
+                key = (grade.get('course'), grade.get('type'), grade.get('name'))
+                _record_observation(all_grades, key, grade, scraped_at)
             
             # Add absences aggregation
             if (data.get('absences') or {}).get('absences'):
                 for absence in data['absences']['absences']:
-                    enriched_absence = dict(absence)
-                    if scraped_at:
-                        enriched_absence.setdefault('firstSeen', scraped_at)
-                        enriched_absence.setdefault('scraped_at', scraped_at)
-                    # Create unique key for absence (course + date + type to avoid duplicates)
-                    absence_key = f"{absence.get('course', '')}-{absence.get('date', '')}-{absence.get('type', '')}"
-                    all_absences[absence_key] = enriched_absence
+                    key = (absence.get('course'), absence.get('date'), absence.get('type'))
+                    _record_observation(all_absences, key, absence, scraped_at)
 
     return AllData(
         courses=sorted(list(all_courses)),

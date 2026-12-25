@@ -40,6 +40,8 @@ def get_user_settings(
         if key in credentials and key not in _SECRET_COLUMNS
     }
     fields["notification_personality"] = normalize_personality(credentials.get("notification_personality"))
+    fields["scraping_suspended"] = bool(credentials.get("scraping_suspended"))
+    fields["is_automation_active"] = bool(credentials.get("is_automation_active") and not fields["scraping_suspended"])
     for key in ("check_interval_hours", "deadline_reminder_hours"):
         if fields.get(key) is None:
             fields.pop(key, None)

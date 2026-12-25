@@ -8,6 +8,7 @@ import time
 from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
+from scraper.course_panels import is_empty_template
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,9 @@ def scrape_gradebook(driver):
                     By.CSS_SELECTOR, "header.panel-heading strong.grp-name"
                 )
                 course_name = course_header.text.strip()
+                if not course_name and is_empty_template(course_section):
+                    results["total_courses"] -= 1
+                    continue
                 logger.info(
                     "Processing gradebook course %s/%s: %s",
                     index,

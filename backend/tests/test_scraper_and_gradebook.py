@@ -5,6 +5,7 @@ from bs4 import BeautifulSoup
 from selenium.common.exceptions import NoSuchElementException
 
 from scraper.gradebook_scraper import scrape_gradebook
+from scraper import scraper_logic
 from utils.date_processor import parse_deadline_date
 from utils.gradebook import extract_additional_gradebook_grades, extract_gradebook_grades
 
@@ -18,8 +19,13 @@ class HtmlElement:
         return self.tag.get_text()
 
     def get_attribute(self, name):
+        if name == "textContent":
+            return self.tag.get_text()
         value = self.tag.get(name)
         return " ".join(value) if isinstance(value, list) else value
+
+    def is_displayed(self):
+        return not self.tag.has_attr("hidden")
 
     def find_elements(self, by, selector):
         return [HtmlElement(tag) for tag in self.tag.select(selector)]
@@ -51,6 +57,35 @@ def test_gradebook_html_parses_twice_with_no_duplicate_rows(gradebook_page):
     assert first["total_activities"] == 3
     assert first["graded_activities"] == 2
     assert [row["name"] for row in first["courses"][0]["activities"]] == ["Quiz 1", "Lab 1"]
+
+
+def test_gradebook_skips_empty_hidden_panel(gradebook_page):
+    template = BeautifulSoup(
+        '<section hidden class="panel panel-default grp-item"><header class="panel-heading">'
+        '<strong class="grp-name"></strong></header></section>', "html.parser",
+    )
+    gradebook_page.tag.append(template.section)
+    results = scrape_gradebook(gradebook_page)
+    assert results["total_courses"] == 1
+    assert [row["course_name"] for row in results["courses"]] == ["Biology"]
+
+
+@pytest.mark.parametrize(("scrape", "failures"), [
+    (scraper_logic.scrape_quizzes, "quiz_courses_failed_expansion"),
+    (scraper_logic.scrape_assignments, "assignment_courses_failed_expansion"),
+])
+def test_only_hidden_empty_sections_are_ignored(scrape, failures, monkeypatch):
+    page = HtmlElement(BeautifulSoup("""
+        <section hidden class="course-item"><strong class="course-name"></strong></section>
+        <section class="course-item"><strong class="course-name">Physics</strong></section>
+        <section class="course-item"></section>
+        <section hidden class="course-item"><article>Unnamed work</article></section>
+    """, "html.parser"))
+    attempts = []
+    monkeypatch.setattr(scraper_logic, "expand_course_panel", lambda _, section: attempts.append(section.text))
+    result = scrape(page)
+    assert attempts == ["Physics", "", "Unnamed work"]
+    assert result[failures] == result["courses_found_on_page"] == ["Physics", "Unknown Course", "Unknown Course"]
 
 
 def test_gradebook_deduplicates_legacy_rows_and_quiz_results(gradebook_page):

@@ -80,11 +80,14 @@ class UnifiedNotifier:
         if not is_discord_webhook_url(webhook_url):
             return
 
-        payload = {"content": content, "embeds": embeds or [], "allowed_mentions": {"parse": []}}
         try:
-            response = requests.post(webhook_url, json=payload, timeout=10, allow_redirects=False)
-            if not 200 <= response.status_code < 300:
-                logger.warning("Discord webhook returned HTTP %d", response.status_code)
+            cards = embeds or []
+            for start in range(0, max(1, len(cards)), 10):
+                payload = {"content": content, "embeds": cards[start:start + 10], "allowed_mentions": {"parse": []}}
+                response = requests.post(webhook_url, json=payload, timeout=10, allow_redirects=False)
+                if not 200 <= response.status_code < 300:
+                    logger.warning("Discord webhook returned HTTP %d", response.status_code)
+                    break
         except requests.RequestException:
             logger.warning("Discord notification request failed")
 
@@ -134,7 +137,7 @@ class UnifiedNotifier:
         discord_embeds = []
         discord_embeds.append({
             "title": "🎉 UniShark Setup Complete!",
-            "description": "Your DULMS monitoring is now active. Here's what we found:",
+            "description": "Your first scan is complete. Manage automatic scans in Settings.",
             "color": 3066993,  # Green
             "fields": [
                 {"name": "📝 Assignments", "value": str(len(assignments)), "inline": True},
@@ -145,13 +148,13 @@ class UnifiedNotifier:
             ]
         })
         
-        self._send_discord_notification("**✅ UniShark is now monitoring your DULMS account!**", discord_embeds)
+        self._send_discord_notification("**✅ UniShark finished your first DULMS scan!**", discord_embeds)
         
         # Email notification
-        email_subject = "UniShark Setup Complete - Monitoring Active"
+        email_subject = "UniShark finished your first DULMS scan"
         email_html = f"""
         <h2>🎉 Welcome to UniShark!</h2>
-        <p>Great news! Your DULMS monitoring is now active and working perfectly.</p>
+        <p>Here’s what UniShark found on your first scan.</p>
         
         <h3>📊 Current Status Summary:</h3>
         <ul>
@@ -162,9 +165,9 @@ class UnifiedNotifier:
             <li><strong>📚 Available Courses:</strong> {len(courses)} available</li>
         </ul>
         
-        <p><strong>Total items being monitored:</strong> {total_items}</p>
+        <p><strong>Total items found:</strong> {total_items}</p>
         
-        <p>From now on, you'll only receive notifications when new items are detected or deadlines are approaching.</p>
+        <p>Manage automatic scans and deadline reminders separately in Settings.</p>
         
         <p>Stay sharp! 🦈<br>
         - The UniShark Team</p>
@@ -182,7 +185,7 @@ class UnifiedNotifier:
         
         telegram_message = f"""🎉 *UniShark Setup Complete\\!*
 
-Your DULMS monitoring is now active\\. Here's what we found:
+Here’s what UniShark found on your first scan\\.
 
 📝 *Assignments:* {escaped_assignments}
 📊 *Quizzes:* {escaped_quizzes}  
@@ -190,9 +193,9 @@ Your DULMS monitoring is now active\\. Here's what we found:
 📅 *Absences:* {escaped_absences}
 📚 *Available Courses:* {escaped_courses}
 
-*Total items monitored:* {escaped_total}
+*Total items found:* {escaped_total}
 
-From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay sharp\\! 🦈"""
+Manage automatic scans and deadline reminders separately in Settings\\. 🦈"""
         
         self._send_telegram_notification(telegram_message)
     
@@ -224,8 +227,8 @@ From now on, you'll only get alerts for new items and upcoming deadlines\\. Stay
         # Convert to the format expected by _send_new_items_alerts
         formatted_new_items = {
             'assignments': new_items_dict.get('assignments', []),
-            'quizzes': new_items_dict.get('quizzes_without_results', []) + new_items_dict.get('quizzes_with_results', []),
-            'grades': new_items_dict.get('grades', []),
+            'quizzes': new_items_dict.get('quizzes_without_results', []),
+            'grades': new_items_dict.get('grades', []) + new_items_dict.get('quizzes_with_results', []),
             'absences': new_items_dict.get('absences', []),
             'courses': [],  # Not included in the new format
             'total': total_new
@@ -603,7 +606,7 @@ Don't let this slip by\\! Stay sharp 🦈"""
             <p style="color: #856404; margin-bottom: 0;">{escape(str(friendly_message))}</p>
         </div>
         
-        <p>Don't worry - UniShark will automatically retry on the next scheduled run. If this issue persists, please check your settings or contact support.</p>
+        <p>Check your settings before starting another scan.</p>
         
         <p>Stay sharp! 🦈<br>
         - The UniShark Team</p>
@@ -621,7 +624,7 @@ Don't let this slip by\\! Stay sharp 🦈"""
 
 {escaped_message}
 
-Don't worry \\- UniShark will automatically retry on the next scheduled run\\. If this persists, please check your settings\\. 🦈"""
+Check your settings before starting another scan\\. 🦈"""
         
         self._send_telegram_notification(telegram_message)
 
@@ -799,7 +802,7 @@ def send_unified_notifications(user_id: str, old_data: Dict, new_data: Dict) -> 
     """
     try:
         notifier = UnifiedNotifier(user_id)
-        return notifier.send_new_items_notification(old_data, new_data)
+        return notifier.send_new_items_notification_legacy(old_data, new_data)
     except Exception as e:
         logger.error(f"Error in unified notifications for user {user_id}: {e}", exc_info=True)
         return 0

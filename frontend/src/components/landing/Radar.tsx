@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { animateWhileVisible } from "./ui/visible-animation";
+import { useLandingLanguage } from "./language";
 
 type Blip = {
   a: number;
@@ -12,6 +13,7 @@ type Blip = {
 };
 
 export default function Radar() {
+  const { isArabic } = useLandingLanguage();
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -322,22 +324,22 @@ export default function Radar() {
 
       // HUD Left
       ctx.fillStyle = "rgba(137, 221, 255, 0.28)";
-      ctx.fillText("NODE_001", 16, 16);
+      ctx.fillText(isArabic ? "نقطة ٠٠١" : "NODE_001", 16, 16);
       ctx.fillStyle = "rgba(137, 221, 255, 0.4)";
-      ctx.fillText("SCAN: 1.5Hz", 16, 34);
+      ctx.fillText(isArabic ? "مسح ١٫٥ هرتز" : "SCAN: 1.5Hz", 16, 34);
 
       // HUD Right
       ctx.textAlign = "right";
       ctx.fillStyle = "#8cff37";
-      ctx.fillText("● ACTIVE", W - 16, 16);
-      ctx.fillText("● TRACKING 6", W - 16, 34);
+      ctx.fillText(isArabic ? "● نشط" : "● ACTIVE", W - 16, 16);
+      ctx.fillText(isArabic ? "● متابعة ٦ مواد" : "● TRACKING 6", W - 16, 34);
 
       // HUD Center (AZ / RNG)
       const deg = Math.round(((angle % (Math.PI * 2)) / (Math.PI * 2)) * 360);
       ctx.font = `11px ${fontFamily}, monospace`;
       ctx.fillStyle = "rgba(137, 221, 255, 0.35)";
       ctx.textAlign = "center";
-      ctx.fillText(`AZ ${String(deg).padStart(3, "0")}°  ·  RNG 100%`, cx, 16);
+      ctx.fillText(isArabic ? `زاوية ${deg}° · مدى ١٠٠٪` : `AZ ${String(deg).padStart(3, "0")}°  ·  RNG 100%`, cx, 16);
 
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
@@ -361,7 +363,7 @@ export default function Radar() {
       stop();
       window.removeEventListener("resize", onResize);
     };
-  }, []);
+  }, [isArabic]);
 
   return (
     <div aria-hidden="true" className="relative inline-block w-full max-w-[500px]" style={{ paddingTop: "75px" }}>

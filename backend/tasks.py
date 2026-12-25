@@ -11,7 +11,7 @@ from core.task_store import (
 from celery.exceptions import Ignore, Retry, SoftTimeLimitExceeded
 from cryptography.fernet import InvalidToken
 from uuid import uuid4
-from utils.date_processor import process_scraped_data_dates, parse_deadline_date
+from utils.date_processor import process_scraped_data_dates, parse_stored_deadline
 from utils.error_tracker import ErrorTracker, ErrorType
 from utils.gradebook import build_grade_item_key, extract_additional_gradebook_grades
 from datetime import datetime, timedelta, timezone
@@ -70,11 +70,11 @@ def compare_and_notify(last_data: dict, new_data: dict, user_id: str) -> int:
             old_quizzes_with_results = last_data['quizzes'].get('quizzes_with_results', [])
             new_quizzes_with_results = new_data['quizzes'].get('quizzes_with_results', [])
             
-            # Create sets of unique identifiers for comparison
-            old_quiz_ids = {f"{q.get('course', '')}-{q.get('name', '')}" for q in old_quizzes_with_results}
+            # A corrected score on an existing quiz is also a grade change.
+            old_quiz_ids = {build_grade_item_key(q, include_value=True) for q in old_quizzes_with_results}
             
             for quiz in new_quizzes_with_results:
-                quiz_id = f"{quiz.get('course', '')}-{quiz.get('name', '')}"
+                quiz_id = build_grade_item_key(quiz, include_value=True)
                 if quiz_id not in old_quiz_ids:
                     new_items['quizzes_with_results'].append(quiz)
                     new_items_count += 1
@@ -197,6 +197,9 @@ def execute_scrape_task(self, user_id: str, queue_type: str = "manual"):
         creds = rows[0]
         if creds.get("scraping_suspended"):
             return {"status": "SUSPENDED", "message": "Scraping suspended due to consecutive failures."}
+        # A queued job or retry can outlive the user's opt-in.
+        if queue_type != "manual" and not creds.get("is_automation_active"):
+            return {"status": "DISABLED", "message": "Automatic scraping is off."}
 
         try:
             password = decrypt_password(creds.get("dulms_password_encrypted"))
@@ -279,6 +282,13 @@ def _record_scrape_failure(user_id: str, error_type: ErrorType):
         logging.error("Could not record or notify about scrape failure")
 
 
+def active_automation_users(db: Client) -> list[dict]:
+    rows = db.table("user_credentials").select(
+        "user_id, check_interval_hours, scraping_suspended"
+    ).eq("is_automation_active", True).execute().data
+    return [row for row in rows or [] if not row.get("scraping_suspended")]
+
+
 @celery_app.task
 def queue_all_users_scrape():
     """
@@ -290,13 +300,13 @@ def queue_all_users_scrape():
     db: Client = get_supabase_client()
 
     # 1. Get all users who have automation enabled
-    active_users_response = db.table('user_credentials').select('user_id, check_interval_hours').eq('is_automation_active', True).execute()
-    if not active_users_response.data:
+    active_users = active_automation_users(db)
+    if not active_users:
         logging.info("No users with active automation. Scheduler finished.")
         return
 
     now = datetime.now(timezone.utc)
-    for prefs in active_users_response.data:
+    for prefs in active_users:
         user_id = prefs["user_id"]
         cutoff = (now - timedelta(hours=prefs.get("check_interval_hours") or 4)).isoformat()
         if db.table("scrape_history").select("id").eq("user_id", user_id).gte(
@@ -340,7 +350,9 @@ def check_for_deadline_reminders():
 
         try:
             # 2. Get the user's most recent successful scrape data
-            scrape_resp = db.table('scrape_history').select('scraped_data').eq('user_id', user_id).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
+            scrape_resp = db.table('scrape_history').select('scraped_data, scraped_at').eq(
+                'user_id', user_id
+            ).eq('status', 'success').order('scraped_at', desc=True).limit(1).execute()
             if not scrape_resp.data or not scrape_resp.data[0].get('scraped_data'):
                 logging.info("No successful scrape data available for deadline reminders")
                 continue
@@ -350,14 +362,9 @@ def check_for_deadline_reminders():
                          scraped_data.get('assignments', {}).get('assignments', []))
 
             for task in all_tasks:
-                deadline_str = task.get('closed_at') or task.get('deadline') # Accommodate different key names
-                deadline = parse_deadline_date(deadline_str)
+                deadline = parse_stored_deadline(task, scrape_resp.data[0].get('scraped_at'))
                 if not deadline:
                     continue
-
-                # Ensure deadline is timezone-aware for correct comparison
-                if deadline.tzinfo is None:
-                    deadline = deadline.replace(tzinfo=timezone.utc)
 
                 reminder_window_start = deadline - timedelta(hours=reminder_hours)
 

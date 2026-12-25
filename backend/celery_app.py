@@ -99,6 +99,7 @@ celery_app.conf.update(
         },
     },
     task_routes = {
+        'tasks.execute_scrape_task': {'queue': 'manual'},
         'tasks.queue_all_users_scrape': {'queue': 'background'},
         'tasks.check_for_deadline_reminders': {'queue': 'background'},
     }

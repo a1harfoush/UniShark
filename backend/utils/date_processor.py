@@ -12,7 +12,7 @@ from typing import Optional, Dict, Any, List, Union
 
 logger = logging.getLogger(__name__)
 
-def parse_relative_time(relative_string: str) -> Optional[datetime]:
+def parse_relative_time(relative_string: str, *, reference: Optional[datetime] = None) -> Optional[datetime]:
     """
     Parse relative time format like "Will be closed after: 1 days, 11 hours"
     Returns a datetime object representing the future date
@@ -29,17 +29,34 @@ def parse_relative_time(relative_string: str) -> Optional[datetime]:
         
         if not (days_match or hours_match or minutes_match):
             return None
-        future = datetime.now(timezone.utc) + timedelta(days=days, hours=hours, minutes=minutes)
+        start = reference.astimezone(timezone.utc) if reference else datetime.now(timezone.utc)
+        future = start + timedelta(days=days, hours=hours, minutes=minutes)
         return future.astimezone(pytz.timezone("Africa/Cairo"))
     except Exception as e:
         logger.warning(f"Failed to parse relative time '{relative_string}': {e}")
         return None
 
 def parse_deadline_date(date_str: str) -> Optional[datetime]:
-    """
-    Enhanced date parsing function to handle various date formats from DULMS
-    Supports both absolute and relative date formats
-    """
+    """Resolve a deadline while observing the live portal."""
+    return _parse_deadline(date_str, reference=datetime.now(timezone.utc))
+
+
+def parse_stored_deadline(task: Dict[str, Any], scraped_at: Optional[str]) -> Optional[datetime]:
+    """Resolve a saved countdown at the time it was observed, never at reminder time."""
+    parsed = _parse_deadline(task.get("closed_at_parsed"), reference=None)
+    if parsed:
+        return parsed
+
+    try:
+        observed = datetime.fromisoformat(scraped_at)
+        if observed.tzinfo is None:
+            observed = observed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        observed = None
+    return _parse_deadline(task.get("closed_at") or task.get("deadline"), reference=observed)
+
+
+def _parse_deadline(date_str: Optional[str], *, reference: Optional[datetime]) -> Optional[datetime]:
     if not date_str or not isinstance(date_str, str):
         return None
     
@@ -48,7 +65,7 @@ def parse_deadline_date(date_str: str) -> Optional[datetime]:
     
     # Handle relative time formats
     if "will be closed after:" in date_str.lower():
-        return parse_relative_time(date_str)
+        return parse_relative_time(date_str, reference=reference) if reference else None
     
     # Handle "will be opened at" format - extract the actual date part
     if "will be opened at:" in date_str.lower():

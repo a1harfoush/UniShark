@@ -179,6 +179,7 @@ function ToggleRow({
                 </div>
             </div>
             <Switch
+                aria-label={label}
                 checked={checked}
                 onCheckedChange={onCheckedChange}
                 className="border-accent-primary/25 data-[state=checked]:border-accent-primary data-[state=checked]:bg-accent-primary data-[state=unchecked]:bg-background-primary"
@@ -221,7 +222,7 @@ function SegmentedNumber({
 }
 
 export default function SettingsForm() {
-    const { settings, isLoading, updateSettingsAsync, isUpdating } = useSettings();
+    const { settings, isLoading, updateSettingsAsync, isUpdating, resetSuspension } = useSettings();
     const { getToken } = useAuth();
     const router = useRouter();
     const [formData, setFormData] = useState<UserSettings>({});
@@ -288,6 +289,7 @@ export default function SettingsForm() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
         setInlineError("");
 
         const webhook = formData.discord_webhook?.trim() ?? "";
@@ -310,6 +312,10 @@ export default function SettingsForm() {
 
         const payload = {
             ...formData,
+            // A stale settings tab must not re-enable a schedule that was turned off elsewhere.
+            is_automation_active: formData.is_automation_active !== settings?.is_automation_active
+                ? formData.is_automation_active : undefined,
+            scraping_suspended: undefined,
             discord_webhook: webhook,
             check_interval_hours: interval,
             deadline_reminder_hours: reminderHours,
@@ -319,16 +325,22 @@ export default function SettingsForm() {
             setSaveStage("Saving configuration...");
             await updateSettingsAsync(payload);
 
-            if (!payload.dulms_password || !payload.dulms_username) {
+            if (action === "reset" && settings?.scraping_suspended) {
+                await resetSuspension();
+                toast.success("Suspension cleared. Automatic scanning is off.");
+                setSaveStage("");
+                return;
+            }
+            if (action !== "hunt" || !payload.dulms_password || !payload.dulms_username) {
                 toast.success("Settings saved successfully!");
                 setSaveStage("");
                 return;
             }
 
-            setSaveStage("Queueing first hunt...");
+            setSaveStage("Queueing manual hunt...");
             const { task_id } = await runValidatedFirstHunt();
 
-            toast.success("Settings saved. First hunt queued.");
+            toast.success("Settings saved. Manual hunt queued.");
             setSaveStage("Launching dashboard...");
             router.push(`/dashboard?hunt=started${task_id ? `&taskId=${encodeURIComponent(task_id)}` : ""}`);
         } catch (error) {
@@ -354,7 +366,7 @@ export default function SettingsForm() {
 
                 <SettingCard
                     title="DULMS Login"
-                    subtitle="Your credentials are saved encrypted, then verified before the first hunt starts."
+                    subtitle="Save your credentials securely. You can start a manual hunt whenever you’re ready."
                     icon={Lock}
                 >
                     <div className="mb-4 flex items-center gap-2 rounded border border-state-success/20 bg-state-success/10 p-3 text-xs text-state-success">
@@ -489,13 +501,18 @@ export default function SettingsForm() {
 
                     <SettingCard title="Automation" subtitle="Control recurring hunts and deadline reminders without browser dropdowns." icon={Bot}>
                         <div className="space-y-4">
-                            <ToggleRow
+                            {settings?.scraping_suspended ? (
+                                <p role="status" className="border border-state-error/40 p-3 text-sm text-text-primary">
+                                    Scans are paused after repeated failures. Review your credentials and choose Save and reset.
+                                    Automatic scanning will stay off until you enable it.
+                                </p>
+                            ) : <ToggleRow
                                 label="Automated DULMS Scanning"
-                                description="Let UniShark check for new targets on a schedule."
+                                description="Turn this on and save to run scheduled checks. Manual hunts work with it off."
                                 checked={Boolean(formData.is_automation_active)}
                                 onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, is_automation_active: checked }))}
                                 icon={Radar}
-                            />
+                            />}
                             {formData.is_automation_active && (
                                 <div>
                                     <div className="mb-2 font-body text-xs uppercase tracking-wide text-text-secondary">Scan Frequency</div>
@@ -564,11 +581,20 @@ export default function SettingsForm() {
                 <div className="sticky bottom-3 z-20 rounded border border-accent-primary/15 bg-background-secondary/90 p-3 pr-16 backdrop-blur">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="font-body text-xs text-text-secondary">
-                            {saveStage || "Saving encrypts credentials, queues your first hunt, then opens the dashboard."}
+                            {saveStage || (formData.is_automation_active
+                                ? "Scheduled scans will run at your selected interval."
+                                : "Automatic scans are off. Saving alone won’t start a hunt.")}
                         </div>
-                        <Button type="submit" disabled={isUpdating || Boolean(saveStage)} className="px-6 py-3 font-heading">
-                            {saveStage ? "> WORKING..." : "> SAVE_AND_HUNT"}
-                        </Button>
+                        <div className="flex flex-wrap gap-2 sm:shrink-0">
+                            <Button type="submit" value="save" variant="outline" disabled={isUpdating || Boolean(saveStage)} className="px-4 text-xs">
+                                Save only
+                            </Button>
+                            <Button type="submit" value={settings?.scraping_suspended ? "reset" : "hunt"}
+                                disabled={isUpdating || Boolean(saveStage) || (!settings?.scraping_suspended && (!formData.dulms_username || !formData.dulms_password))}
+                                className="px-4 text-xs">
+                                {settings?.scraping_suspended ? "Save and reset" : "Save and hunt"}
+                            </Button>
+                        </div>
                     </div>
                 </div>
 

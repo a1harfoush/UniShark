@@ -34,7 +34,17 @@ function loadTally() {
   return tallyScript;
 }
 
-export default function TestimonialButton({ className = "", variant }: { className?: string; variant?: "primary" | "secondary" }) {
+export default function TestimonialButton({
+  className = "",
+  variant,
+  label = "> SUBMIT_YOUR_STORY",
+  loadingLabel = "> OPENING_FORM",
+}: {
+  className?: string;
+  variant?: "primary" | "secondary";
+  label?: string;
+  loadingLabel?: string;
+}) {
   const appStyle = variant === "primary"
     ? "inline-block border border-accent-primary bg-accent-primary/20 text-accent-primary hover:bg-accent-primary/30"
     : variant === "secondary" ? "inline-block border border-state-disabled bg-background-secondary text-text-primary hover:border-accent-primary" : "";
@@ -59,7 +69,7 @@ export default function TestimonialButton({ className = "", variant }: { classNa
 
   return (
     <a href={formUrl} onClick={openForm} className={`${appStyle} ${className}`} aria-busy={loading}>
-      {loading ? "> OPENING_FORM" : "> SUBMIT_YOUR_STORY"}
+      {loading ? loadingLabel : label}
     </a>
   );
 }

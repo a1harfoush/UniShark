@@ -11,6 +11,7 @@ export type UserSettings = {
   nopecha_api_key?: string;
   discord_webhook?: string;
   is_automation_active?: boolean;
+  scraping_suspended?: boolean;
   check_interval_hours?: number;
   deadline_notifications?: boolean;
   notify_via_email?: boolean;
@@ -73,5 +74,19 @@ export function useSettings() {
     },
   });
 
-  return { settings, isLoading, isError, updateSettings, updateSettingsAsync, isUpdating };
+  async function resetSuspension() {
+    const token = await getToken();
+    const response = await fetch("/api/errors/reset-suspension", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      throw new Error(response.status === 429
+        ? "Please wait before resetting suspension again."
+        : "Could not reset suspension. Your settings were saved.");
+    }
+    await queryClient.invalidateQueries({ queryKey: ["settings", userId] });
+  }
+
+  return { settings, isLoading, isError, updateSettings, updateSettingsAsync, isUpdating, resetSuspension };
 }

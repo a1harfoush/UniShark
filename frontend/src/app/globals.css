@@ -349,6 +349,55 @@ html {
   font-family: var(--font-mono);
 }
 
+.landing-root[lang="ar"] {
+  --font-px: var(--font-cairo), Tahoma, sans-serif;
+  --font-mono: var(--font-cairo), Tahoma, sans-serif;
+}
+
+.landing-root[lang="ar"] :where(*):not([lang="en"]) {
+  letter-spacing: normal;
+}
+
+.landing-root[lang="ar"] :is(h2, h3, h4) {
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.landing-root[lang="ar"] h2 {
+  font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+}
+
+.landing-root[lang="ar"] :is(p, li) {
+  line-height: 1.95;
+}
+
+.landing-root[lang="ar"] :is(.btn-primary, .btn-secondary) {
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.landing-root[lang="ar"] [lang="en"] {
+  font-family: var(--font-share-tech), monospace;
+}
+
+.landing-root[lang="ar"] h1[lang="en"] {
+  font-family: var(--font-vt323), monospace;
+}
+
+body:has(.landing-root) {
+  overflow-x: clip;
+}
+
+@media (max-width: 370px) {
+  .landing-root #reports-heading {
+    font-size: 1.65rem;
+  }
+
+  .landing-root[lang="ar"] #reports-heading {
+    font-size: 1.375rem;
+  }
+}
+
 /* ── grid backdrop ── */
 .grid-bg {
   background-image:

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from db.supabase_client import get_supabase_client
 from supabase import Client
-from tasks import queue_all_users_scrape
+from tasks import active_automation_users, queue_all_users_scrape
 from core.task_store import enqueue_scrape
 from core.admin import require_admin
 import logging
@@ -26,8 +26,7 @@ def test_scheduler_endpoint(
         result = queue_all_users_scrape.apply(throw=True)
         
         # Get some stats about what happened
-        active_users_response = db.table('user_credentials').select('user_id, check_interval_hours').eq('is_automation_active', True).execute()
-        active_users_count = len(active_users_response.data) if active_users_response.data else 0
+        active_users_count = len(active_automation_users(db))
         
         
         return {
@@ -55,9 +54,9 @@ def force_queue_all_users(
     try:
         
         # Get all users who have automation enabled
-        active_users_response = db.table('user_credentials').select('user_id, check_interval_hours').eq('is_automation_active', True).execute()
+        active_users = active_automation_users(db)
         
-        if not active_users_response.data:
+        if not active_users:
             return {
                 "message": "No users with active automation found",
                 "queued_count": 0,
@@ -65,7 +64,7 @@ def force_queue_all_users(
             }
         
         queued_tasks = []
-        for user_prefs in active_users_response.data:
+        for user_prefs in active_users:
             user_id = user_prefs['user_id']
             task_id = enqueue_scrape(user_id, "background")
             queued_tasks.append({
@@ -95,7 +94,9 @@ def get_scheduler_status(
     """
     try:
         # Get all users with automation settings
-        all_users_response = db.table('user_credentials').select('user_id, is_automation_active, check_interval_hours').execute()
+        all_users_response = db.table('user_credentials').select(
+            'user_id, is_automation_active, scraping_suspended, check_interval_hours'
+        ).execute()
         
         if not all_users_response.data:
             return {
@@ -113,7 +114,7 @@ def get_scheduler_status(
         
         for user_creds in all_users_response.data:
             user_id = user_creds['user_id']
-            is_active = user_creds.get('is_automation_active', False)
+            is_active = bool(user_creds.get('is_automation_active') and not user_creds.get('scraping_suspended'))
             interval = user_creds.get('check_interval_hours') or 4
             
             # Get last scrape info

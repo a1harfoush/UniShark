@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 export default function ScanlineOverlay() {
   const pathname = usePathname();
 
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "/ar") {
     return null;
   }
 

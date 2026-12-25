@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useLandingLanguage } from "./language";
 
 const BOOT_SEEN_KEY = "unishark.bootSeen";
-const lines = ["PORTAL MONITOR ONLINE", "DIFF ENGINE READY", "ALERT CHANNELS ARMED"];
+const english = ["PORTAL MONITOR ONLINE", "DIFF ENGINE READY", "ALERT CHANNELS ARMED"];
+const arabic = ["متابعة البوابة متاحة", "المقارنة جاهزة", "قنوات التنبيه جاهزة"];
 
 export default function BootOverlay() {
+  const { isArabic } = useLandingLanguage();
+  const lines = isArabic ? arabic : english;
   const dialog = useRef<HTMLDialogElement>(null);
   const eligible = useRef<boolean | null>(null);
   const [lineCount, setLineCount] = useState(0);
@@ -39,16 +43,16 @@ export default function BootOverlay() {
       motion.removeEventListener("change", onMotionChange);
       overlay.close();
     };
-  }, []);
+  }, [lines]);
 
   return (
-    <dialog ref={dialog} aria-label="UniShark intro" className="boot-overlay m-0 h-full w-full max-h-none max-w-none" onClick={() => dialog.current?.close()}>
+    <dialog ref={dialog} aria-label={isArabic ? "مقدمة UniShark" : "UniShark intro"} className="boot-overlay m-0 h-full w-full max-h-none max-w-none" onClick={() => dialog.current?.close()}>
       <div className="boot-terminal mx-auto">
-        <div className="boot-header">UNI_SHARK · QUICK START</div>
+        <div className="boot-header">{isArabic ? "UniShark · بدء سريع" : "UNI_SHARK · QUICK START"}</div>
         {lines.slice(0, lineCount).map((line) => <div key={line} className="boot-line text-landing-cyan">{line}</div>)}
         <span className="boot-cursor" aria-hidden="true" />
       </div>
-      <button className="boot-skip" type="button">Skip intro →</button>
+      <button className="boot-skip" type="button">{isArabic ? "تخطَّ المقدمة ←" : "Skip intro →"}</button>
       <div className="boot-progress" aria-hidden="true" style={{ width: `${lineCount / lines.length * 100}%` }} />
     </dialog>
   );

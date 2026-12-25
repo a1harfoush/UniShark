@@ -31,6 +31,7 @@ class UserSettings(BaseModel):
 
 
 class UserSettingsResponse(UserSettings):
+    scraping_suspended: bool = False
     has_dulms_password: bool = False
     has_fcb_api_key: bool = False
     has_nopecha_api_key: bool = False

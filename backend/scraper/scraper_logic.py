@@ -27,6 +27,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from core.validators import is_discord_webhook_url
 import nopecha
 from scraper.gradebook_scraper import GRADEBOOK_URL, scrape_gradebook
+from scraper.course_panels import is_empty_template
 
 class CaptchaApiKeysRequiredError(Exception):
     """Custom exception for when CAPTCHA is present but no valid API keys are provided"""
@@ -830,6 +831,13 @@ def navigate_to_page(driver, url, wait_element_selector):
     
     return False
 
+def _course_name(course) -> str | None:
+    name = safe_get_text(safe_find_element(course, By.CSS_SELECTOR, "strong.course-name"))
+    if name:
+        return name
+    return None if is_empty_template(course) else "Unknown Course"
+
+
 def expand_course_panel(driver, course_element, max_retries=2):
     """
     Optimized course panel expansion with proven DULMS strategies
@@ -936,7 +944,9 @@ def _scrape_accordion_page(driver, page_name, item_selector, item_parser_func):
         
         for course in courses:
             try:
-                course_name = safe_get_text(safe_find_element(course, By.CSS_SELECTOR, "strong.course-name")) or "Unknown Course"
+                course_name = _course_name(course)
+                if course_name is None:
+                    continue
                 results["courses_found_on_page"].append(course_name)
                 
                 if not expand_course_panel(driver, course):
@@ -986,7 +996,9 @@ def scrape_quizzes(driver):
         logger.info(f"Found {len(courses)} courses on quizzes page")
         
         for course in courses:
-            course_name = safe_get_text(safe_find_element(course, By.CSS_SELECTOR, "strong.course-name")) or "Unknown Course"
+            course_name = _course_name(course)
+            if course_name is None:
+                continue
             results["courses_found_on_page"].append(course_name)
             
             # --- NEW ROBUST LOGIC ---
@@ -1057,7 +1069,9 @@ def scrape_assignments(driver):
         logger.info(f"Found {len(courses)} courses on assignments page")
         
         for course in courses:
-            course_name = safe_get_text(safe_find_element(course, By.CSS_SELECTOR, "strong.course-name")) or "Unknown Course"
+            course_name = _course_name(course)
+            if course_name is None:
+                continue
             results["courses_found_on_page"].append(course_name)
             
             # --- NEW ROBUST LOGIC ---

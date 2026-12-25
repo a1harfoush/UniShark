@@ -29,10 +29,10 @@ def get_automation_status(
     user_id: str = Depends(get_current_user_id),
 ):
     creds = db.table("user_credentials").select(
-        "is_automation_active, check_interval_hours"
+        "is_automation_active, scraping_suspended, check_interval_hours"
     ).eq("user_id", user_id).limit(1).execute().data
     prefs = creds[0] if creds else {}
-    active = bool(prefs.get("is_automation_active"))
+    active = bool(prefs.get("is_automation_active") and not prefs.get("scraping_suspended"))
     interval = prefs.get("check_interval_hours") or 4
     scrapes = db.table("scrape_history").select("scraped_at, status").eq(
         "user_id", user_id
